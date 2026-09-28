@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { createMiddleware } from 'hono/factory'
-import type { Env, JwtPayload, StoredUser, Variables } from './types'
+import type { Env, StoredUser, Variables } from './types'
 import { generateToken, getTokenExpiration, publicUser, verifyToken } from './lib/jwt'
 import { generateId, hashPassword, verifyPassword } from './lib/crypto'
 import {
@@ -51,6 +51,14 @@ import { mountGoogleSheetRoutes } from './lib/googleSheetRoutes'
 import { syncAllLinkedSheets } from './lib/sheetSync'
 import { isValidVerticalId, resolveUserVertical, saveTenantVertical } from './lib/tenantVertical'
 import { getSupabaseConfigStatus } from './lib/supabase'
+import { readCsvColumnBody, readImportDefaultsBody, readServiceRequestSuggestBody, suggestCsvColumns, suggestImportDefaults, suggestServiceRequest } from './lib/aiSuggest'
+import { factualWorkspaceRecommendation, pickSuggestAssets, trimAssistantMessages } from '../../src/lib/aiCopy'
+import { geminiConfigured } from './lib/gemini'
+import { resolveDashboardRecommendation } from './lib/workspaceRecommendation'
+import { answerWorkspaceQuestion } from './lib/workspaceAssistant'
+import { listWorkspaceRequestSignals } from './lib/requestSignals'
+import { listLowStockSignals } from './lib/stockSignals'
+import { loadWorkspaceAiSnapshot } from './lib/workspaceSnapshot'
 import {
   AI_FORMS,
   AI_SEARCH_DATA,
@@ -118,6 +126,7 @@ app.get('/health', (c) => {
     environment: 'cloudflare-workers',
     supabaseConfigured: supabase.supabaseConfigured,
     supabaseAdminConfigured: supabase.supabaseAdminConfigured,
+    geminiConfigured: geminiConfigured(c.env),
     usingDemoFallback: supabase.usingDemoFallback,
     ...(supabase.hint ? { configHint: supabase.hint } : {}),
   })
@@ -491,10 +500,12 @@ app.get('/api/dashboard/overview', async (c) => {
   const payload = await verifyToken(c.env, token)
   if (!payload) return c.json(overview)
 
-  const [openResult, assetResult, activityResult] = await Promise.allSettled([
+  const [openResult, assetResult, activityResult, stockResult, requestResult] = await Promise.allSettled([
     countOpenWorkspaceServiceRequests(c.env, payload.userId, payload.workspaceId),
     countWorkspaceAssetHealth(c.env, payload.userId, payload.workspaceId),
     listRecentWorkspaceActivity(c.env, payload.userId, payload.workspaceId),
+    listLowStockSignals(c.env, payload.userId, payload.workspaceId),
+    listWorkspaceRequestSignals(c.env, payload.userId, payload.workspaceId),
   ])
 
   if (assetResult.status === 'rejected') {
@@ -515,12 +526,35 @@ app.get('/api/dashboard/overview', async (c) => {
 
   stats = applyLiveAssetStats(stats, assetResult.value)
 
+  if (stockResult.status === 'rejected') {
+    console.error('Dashboard low-stock sample failed:', stockResult.reason)
+  }
+  if (requestResult.status === 'rejected') {
+    console.error('Dashboard open-request sample failed:', requestResult.reason)
+  }
+
+  const openRequestTotal =
+    openResult.status === 'fulfilled'
+      ? openResult.value
+      : requestResult.status === 'fulfilled'
+        ? requestResult.value.openRequests.length
+        : 0
+  const aiRecommendation = factualWorkspaceRecommendation(assetResult.value.lowStock, openRequestTotal)
+
+  const liveOverview = { ...overview, stats, aiRecommendation }
   if (activityResult.status === 'fulfilled') {
-    return c.json({ ...overview, stats, activities: activityResult.value })
+    return c.json({ ...liveOverview, activities: activityResult.value })
   }
 
   console.error('Dashboard recent activity failed:', activityResult.reason)
-  return c.json({ ...overview, stats })
+  return c.json(liveOverview)
+})
+
+app.get('/api/dashboard/recommendation', requireAuth, async (c) => {
+  const user = c.get('user')
+  const snapshot = await loadWorkspaceAiSnapshot(c.env, user)
+  const aiRecommendation = await resolveDashboardRecommendation(c.env, user.workspaceId, snapshot)
+  return c.json({ aiRecommendation })
 })
 
 app.get('/api/dashboard/metrics', requireAuth, (c) =>
@@ -559,11 +593,73 @@ app.get('/api/dashboard/activity/recent', requireAuth, async (c) => {
   }
 })
 app.post('/api/assistant/query', requireAuth, async (c) => {
-  const { query } = await c.req.json<{ query: string }>()
-  return c.json({
-    answer: `Based on your data, here is a suggestion related to "${query}". Consider reviewing inventory levels and open service requests this week.`,
-    sources: [],
-  })
+  let body: { messages?: unknown }
+  try {
+    body = await c.req.json<{ messages?: unknown }>()
+  } catch {
+    return c.json({ error: 'Add a question first.' }, 400)
+  }
+  const messages = trimAssistantMessages(body.messages)
+  if (!messages.some((message) => message.role === 'user')) {
+    return c.json({ error: 'Add a question first.' }, 400)
+  }
+  const user = c.get('user')
+  const snapshot = await loadWorkspaceAiSnapshot(c.env, user)
+  const result = await answerWorkspaceQuestion(c.env, user, snapshot, messages)
+  return c.json(result)
+})
+
+app.post('/api/ai/service-request-suggest', requireAuth, async (c) => {
+  let body: { title?: unknown; description?: unknown }
+  try {
+    body = await c.req.json<{ title?: unknown; description?: unknown }>()
+  } catch {
+    return c.json({ error: 'Add a title or description first.' }, 400)
+  }
+  const input = readServiceRequestSuggestBody(body)
+  if (!input) return c.json({ error: 'Add a title or description first.' }, 400)
+  if (!geminiConfigured(c.env)) return c.json({ available: false, suggestion: null })
+  const user = c.get('user')
+  let candidates: ReturnType<typeof pickSuggestAssets> = []
+  try {
+    const assets = await listWorkspaceAssets(c.env, user.userId, user.workspaceId)
+    candidates = pickSuggestAssets(
+      assets.map((asset) => ({ id: asset.id, name: asset.name, sku: asset.sku })),
+      `${input.title}\n${input.description}`
+    )
+  } catch (error) {
+    console.error('Suggest asset list failed:', error)
+  }
+  const suggestion = await suggestServiceRequest(c.env, input.title, input.description, candidates)
+  return c.json({ available: true, suggestion })
+})
+
+app.post('/api/ai/csv-column-map', requireAuth, async (c) => {
+  let body: { headers?: unknown; sampleRows?: unknown }
+  try {
+    body = await c.req.json<{ headers?: unknown; sampleRows?: unknown }>()
+  } catch {
+    return c.json({ error: 'Headers are required.' }, 400)
+  }
+  const input = readCsvColumnBody(body)
+  if (!input) return c.json({ error: 'Headers are required.' }, 400)
+  if (!geminiConfigured(c.env)) return c.json({ available: false, suggestions: [] })
+  const suggestions = await suggestCsvColumns(c.env, input.headers, input.sampleRows)
+  return c.json({ available: true, suggestions })
+})
+
+app.post('/api/ai/import-defaults', requireAuth, async (c) => {
+  let body: { rows?: unknown }
+  try {
+    body = await c.req.json<{ rows?: unknown }>()
+  } catch {
+    return c.json({ error: 'Import rows are required.' }, 400)
+  }
+  const rows = readImportDefaultsBody(body)
+  if (!rows) return c.json({ error: 'Import rows are required.' }, 400)
+  if (!geminiConfigured(c.env)) return c.json({ available: false, draft: null })
+  const draft = await suggestImportDefaults(c.env, rows)
+  return c.json({ available: true, draft })
 })
 
 // ── Service Requests ──────────────────────────────────────────────────────────

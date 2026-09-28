@@ -1,3 +1,6 @@
+import type { ServiceRequestSuggestion } from '@/lib/aiCopy';
+import type { ImportDefaultRow, ImportDefaultsDraft } from '@/lib/importDefaults';
+import type { CsvColumnSuggestion } from '@/lib/parseCsv';
 import { isPublicAuthUrl, notifyAuthSessionChanged } from '@/lib/authSession';
 import { createShellCache } from '@/lib/shellDataCache';
 import {
@@ -759,6 +762,41 @@ class ApiService {
     return { serviceRequest: normalizeServiceRequest(data.serviceRequest) };
   }
 
+  async suggestServiceRequest(input: {
+    title: string;
+    description: string;
+  }): Promise<{ available: boolean; suggestion: ServiceRequestSuggestion | null }> {
+    const response = await fetch(`${API_BASE_URL}/ai/service-request-suggest`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return this.handleResponse<{ available: boolean; suggestion: ServiceRequestSuggestion | null }>(response);
+  }
+
+  async suggestCsvColumnMap(input: {
+    headers: string[];
+    sampleRows: string[][];
+  }): Promise<{ available: boolean; suggestions: CsvColumnSuggestion[] }> {
+    const response = await fetch(`${API_BASE_URL}/ai/csv-column-map`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return this.handleResponse<{ available: boolean; suggestions: CsvColumnSuggestion[] }>(response);
+  }
+
+  async suggestImportDefaults(input: {
+    rows: ImportDefaultRow[];
+  }): Promise<{ available: boolean; draft: ImportDefaultsDraft | null }> {
+    const response = await fetch(`${API_BASE_URL}/ai/import-defaults`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return this.handleResponse<{ available: boolean; draft: ImportDefaultsDraft | null }>(response);
+  }
+
   async getServiceRequest(id: string): Promise<{ serviceRequest: ServiceRequest }> {
     const response = await fetch(`${API_BASE_URL}/service-requests/${id}`, {
       method: 'GET',
@@ -809,6 +847,15 @@ class ApiService {
     })
   }
 
+  async getDashboardRecommendation(): Promise<DashboardOverview['aiRecommendation']> {
+    const response = await fetch(`${API_BASE_URL}/dashboard/recommendation`, {
+      method: 'GET',
+      headers: this.getAuthHeaders(),
+    });
+    const data = await this.handleResponse<{ aiRecommendation: DashboardOverview['aiRecommendation'] }>(response);
+    return data.aiRecommendation;
+  }
+
   prefetchShell(verticalId: string): void {
     void this.getDashboardOverview(verticalId).catch(() => undefined)
     void this.getAssets().catch(() => undefined)
@@ -856,13 +903,15 @@ class ApiService {
     return this.handleResponse(response);
   }
 
-  async queryAIAssistant(query: string) {
+  async queryAIAssistant(
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>
+  ): Promise<{ available: boolean; answer: string }> {
     const response = await fetch(`${API_BASE_URL}/assistant/query`, {
       method: 'POST',
       headers: this.getAuthHeaders(true),
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ messages }),
     });
-    return this.handleResponse(response);
+    return this.handleResponse<{ available: boolean; answer: string }>(response);
   }
 
   async markAlertAsRead(alertId: string) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -123,9 +123,12 @@ export function Dashboard() {
   const [overview, setOverview] = useState<DashboardOverview | null>(() => peekDashboardOverview(selectedVertical))
   const [loading, setLoading] = useState(() => peekDashboardOverview(selectedVertical) == null)
   const [error, setError] = useState<string | null>(null)
+  const recommendationSeq = useRef(0)
 
   const loadOverview = useCallback(async () => {
     const cached = peekDashboardOverview(selectedVertical)
+    const requestId = recommendationSeq.current + 1
+    recommendationSeq.current = requestId
     try {
       if (!cached) {
         setLoading(true)
@@ -134,6 +137,10 @@ export function Dashboard() {
       const data = await apiService.getDashboardOverview(selectedVertical)
       setOverview(data)
       setError(null)
+      void apiService.getDashboardRecommendation().then((aiRecommendation) => {
+        if (recommendationSeq.current !== requestId) return
+        setOverview((current) => (current ? { ...current, aiRecommendation } : current))
+      }).catch(() => undefined)
     } catch (err) {
       if (!cached) {
         setError(toUserMessage(err))

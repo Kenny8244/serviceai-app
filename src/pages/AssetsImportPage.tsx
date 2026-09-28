@@ -6,11 +6,24 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ErrorState } from '@/components/ui/error-state'
 import { LoadingState } from '@/components/ui/loading-state'
 import { AssetImportPreview } from '@/components/import/AssetImportPreview'
+import { CsvColumnSuggestionBanner } from '@/components/import/CsvColumnSuggestion'
+import { ImportDefaultsBanner } from '@/components/import/ImportDefaultsBanner'
 import { CsvFormatTips } from '@/components/import/CsvFormatTips'
 import { PageShell } from '@/components/layout/PageShell'
 import { getAssetImportSnapshot, startAssetImport } from '@/lib/assetImportJob'
 import { assessCsvFormat, CSV_MAX_BYTES, idleCsvChecks, type CsvFormatChecks } from '@/lib/csvFormatChecks'
-import { CsvMapError, CSV_NAME_HINT, mapCsvRowsToAssets, parseCsv, type MappedAssetRow } from '@/lib/parseCsv'
+import { loadCsvColumnSuggestions } from '@/lib/csvColumnSuggest'
+import { applyImportDefaults, type ImportDefaultsDraft } from '@/lib/importDefaults'
+import { loadImportDefaults } from '@/lib/loadImportDefaults'
+import {
+  CsvMapError,
+  CSV_NAME_HINT,
+  mapCsvRowsToAssets,
+  parseCsv,
+  type CsvColumnSuggestion,
+  type CsvTable,
+  type MappedAssetRow,
+} from '@/lib/parseCsv'
 import { toUserMessage } from '@/lib/userFacingError'
 
 function AssetsImportPage() {
@@ -24,6 +37,9 @@ function AssetsImportPage() {
   const [error, setError] = useState<string | null>(null)
   const [reading, setReading] = useState(false)
   const [checks, setChecks] = useState<CsvFormatChecks>(idleCsvChecks)
+  const [sourceTable, setSourceTable] = useState<CsvTable | null>(null)
+  const [columnSuggestions, setColumnSuggestions] = useState<CsvColumnSuggestion[]>([])
+  const [importDraft, setImportDraft] = useState<ImportDefaultsDraft | null>(null)
 
   const resetFile = () => {
     setFileName(null)
@@ -32,6 +48,9 @@ function AssetsImportPage() {
     setIgnored([])
     setError(null)
     setChecks(idleCsvChecks())
+    setSourceTable(null)
+    setColumnSuggestions([])
+    setImportDraft(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -43,6 +62,9 @@ function AssetsImportPage() {
       setSkipped(0)
       setIgnored([])
       setChecks(assessCsvFormat(file))
+      setSourceTable(null)
+      setColumnSuggestions([])
+      setImportDraft(null)
       return
     }
 
@@ -53,6 +75,9 @@ function AssetsImportPage() {
       setSkipped(0)
       setIgnored([])
       setChecks(assessCsvFormat(file))
+      setSourceTable(null)
+      setColumnSuggestions([])
+      setImportDraft(null)
       return
     }
 
@@ -63,19 +88,39 @@ function AssetsImportPage() {
       const text = await file.text()
       setChecks(assessCsvFormat(file, text))
       const table = parseCsv(text)
-      const mapped = mapCsvRowsToAssets(table)
       setFileName(file.name)
-      setReady(mapped.ready)
-      setSkipped(mapped.skipped)
-      setIgnored(mapped.ignoredHeaders)
-      if (mapped.ready.length === 0) {
-        setError('No rows with a name to import.')
+      setSourceTable(table)
+      let mappedError: string | null = null
+      let mappedReady: MappedAssetRow[] = []
+      try {
+        const mapped = mapCsvRowsToAssets(table)
+        mappedReady = mapped.ready
+        setReady(mapped.ready)
+        setSkipped(mapped.skipped)
+        setIgnored(mapped.ignoredHeaders)
+        if (mapped.ready.length === 0) mappedError = 'No rows with a name to import.'
+      } catch (err) {
+        setReady([])
+        setSkipped(0)
+        setIgnored([])
+        mappedError = err instanceof CsvMapError ? err.message : toUserMessage(err) || CSV_NAME_HINT
       }
+      const suggestions = await loadCsvColumnSuggestions(table).catch(() => [])
+      setColumnSuggestions(suggestions)
+      const draft =
+        suggestions.length === 0 && mappedReady.length > 0
+          ? await loadImportDefaults(mappedReady).catch(() => null)
+          : null
+      setImportDraft(draft)
+      setError(mappedError)
     } catch (err) {
       setFileName(file.name)
       setReady([])
       setSkipped(0)
       setIgnored([])
+      setSourceTable(null)
+      setColumnSuggestions([])
+      setImportDraft(null)
       setError(err instanceof CsvMapError ? err.message : toUserMessage(err) || CSV_NAME_HINT)
     } finally {
       setReading(false)
@@ -103,6 +148,28 @@ function AssetsImportPage() {
   const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (file) void handleFile(file)
+  }
+
+  const applyColumnSuggestions = async () => {
+    if (!sourceTable || columnSuggestions.length === 0) return
+    try {
+      const mapped = mapCsvRowsToAssets(sourceTable, columnSuggestions)
+      setReady(mapped.ready)
+      setSkipped(mapped.skipped)
+      setIgnored(mapped.ignoredHeaders)
+      setColumnSuggestions([])
+      setError(mapped.ready.length === 0 ? 'No rows with a name to import.' : null)
+      const draft = mapped.ready.length > 0 ? await loadImportDefaults(mapped.ready).catch(() => null) : null
+      setImportDraft(draft)
+    } catch (err) {
+      setError(err instanceof CsvMapError ? err.message : toUserMessage(err) || CSV_NAME_HINT)
+    }
+  }
+
+  const applyImportDraft = () => {
+    if (!importDraft) return
+    setReady((current) => applyImportDefaults(current, importDraft))
+    setImportDraft(null)
   }
 
   const runImport = () => {
@@ -190,6 +257,18 @@ function AssetsImportPage() {
 
             {error ? (
               <ErrorState title="Could not import that file" message={error} className="py-6" />
+            ) : null}
+
+            <CsvColumnSuggestionBanner
+              suggestions={columnSuggestions}
+              onApply={() => {
+                void applyColumnSuggestions()
+              }}
+              disabled={reading}
+            />
+
+            {ready.length > 0 ? (
+              <ImportDefaultsBanner draft={importDraft} onApply={applyImportDraft} disabled={reading} />
             ) : null}
 
             {ready.length > 0 ? (

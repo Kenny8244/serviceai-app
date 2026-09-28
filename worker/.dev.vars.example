@@ -15,3 +15,7 @@ JWT_SECRET=replace-with-a-long-random-secret
 # GOOGLE_CLIENT_SECRET=
 # Callback the browser hits. Local Vite proxy:
 # GOOGLE_REDIRECT_URI=http://localhost:5173/api/integrations/google-sheets/callback
+
+# Google AI Studio (Gemini). Leave blank to keep manual request fields,
+# a factual dashboard line, and alias-only CSV mapping.
+# GEMINI_API_KEY=

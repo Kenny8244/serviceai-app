@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, Link2, Package, X } from 'lucide-react'
+import { ChevronDown, Link2, Package, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -9,9 +10,10 @@ import { FormField, nativeSelectClassName } from '@/components/ui/form-field'
 import { getSelectedVertical } from '@/lib/verticalStorage'
 import { getVerticalContent } from '@/lib/verticalContent'
 import { toUserMessage } from '@/lib/userFacingError'
+import { SERVICE_REQUEST_CATEGORIES, summaryCopiesSource, type ServiceRequestSuggestion } from '@/lib/aiCopy'
 import { apiService, type Asset, type ServiceRequest } from '@/services/api'
 
-const CATEGORIES = ['General', 'Equipment', 'Facility', 'Supplier'] as const
+const CATEGORIES = SERVICE_REQUEST_CATEGORIES
 const PRIORITIES: Array<ServiceRequest['priority']> = ['low', 'medium', 'high', 'urgent']
 const STATUSES: Array<ServiceRequest['status']> = ['open', 'in_progress', 'resolved', 'closed']
 
@@ -139,6 +141,9 @@ export function ServiceRequestFormDialog({
   const [assetsError, setAssetsError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggestion, setSuggestion] = useState<ServiceRequestSuggestion | null>(null)
+  const [suggestError, setSuggestError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -188,6 +193,49 @@ export function ServiceRequestFormDialog({
       cancelled = true
     }
   }, [])
+
+  const runSuggest = async () => {
+    if (!title.trim() && !description.trim()) return
+    try {
+      setSuggesting(true)
+      setSuggestError(null)
+      setSuggestion(null)
+      const result = await apiService.suggestServiceRequest({
+        title: title.trim(),
+        description: description.trim(),
+      })
+      if (!result.available) {
+        setSuggestError('Suggestions aren’t available right now.')
+        return
+      }
+      if (!result.suggestion) {
+        setSuggestError('Couldn’t draft a suggestion. Choose category and priority yourself.')
+        return
+      }
+      setSuggestion(result.suggestion)
+    } catch (err) {
+      setSuggestError(toUserMessage(err))
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  const draftDescription =
+    suggestion &&
+    suggestion.summary.trim() &&
+    !summaryCopiesSource(suggestion.summary, title, description)
+      ? suggestion.summary.trim()
+      : ''
+
+  const applySuggestion = () => {
+    if (!suggestion) return
+    setCategory(suggestion.category)
+    setPriority(suggestion.priority)
+    if (!description.trim() && draftDescription) setDescription(draftDescription)
+    if (suggestion.relatedAssetId) setRelatedAssetId(suggestion.relatedAssetId)
+    setSuggestion(null)
+    setSuggestError(null)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -264,16 +312,60 @@ export function ServiceRequestFormDialog({
             />
           </FormField>
 
-          <FormField label="Description" htmlFor="sr-description">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="sr-description">Description</Label>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50 dark:text-blue-400 dark:hover:text-blue-300"
+                onClick={() => void runSuggest()}
+                disabled={saving || suggesting || (!title.trim() && !description.trim())}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                {suggesting ? 'Suggesting…' : 'Suggest'}
+              </button>
+            </div>
             <Textarea
               id="sr-description"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="What happened, where, and any context that helps"
               rows={4}
-              disabled={saving}
+              disabled={saving || suggesting}
             />
-          </FormField>
+            {suggestion ? (
+              <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2">
+                <p className="min-w-0 text-sm text-foreground">
+                  <span className="font-medium">{suggestion.category}</span>
+                  <span className="text-muted-foreground"> · {formatOptionLabel(suggestion.priority)}</span>
+                  {draftDescription ? (
+                    <span className="mt-0.5 block text-muted-foreground">{draftDescription}</span>
+                  ) : null}
+                  {suggestion.relatedAssetName ? (
+                    <span className="mt-0.5 block text-muted-foreground">
+                      Link {suggestion.relatedAssetName}
+                    </span>
+                  ) : null}
+                </p>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button type="button" size="sm" onClick={applySuggestion} disabled={saving}>
+                    Apply
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSuggestion(null)}
+                    aria-label="Dismiss suggestion"
+                    disabled={saving}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {suggestError ? <p className="text-sm text-amber-800 dark:text-amber-200">{suggestError}</p> : null}
+          </div>
 
           <FormField label="Category" htmlFor="sr-category" required>
             <select

@@ -15,6 +15,7 @@ import { ActivityChangeLine } from '@/components/service-requests/ActivityChange
 import { getSelectedVertical } from '@/lib/verticalStorage'
 import { getVerticalContent } from '@/lib/verticalContent'
 import { toUserMessage } from '@/lib/userFacingError'
+import { cn } from '@/lib/utils'
 import { apiService, type ServiceRequest, type ServiceRequestActivity } from '@/services/api'
 
 const PRIORITIES: Array<ServiceRequest['priority']> = ['low', 'medium', 'high', 'urgent']
@@ -95,6 +96,109 @@ function RelatedAssetValue({
   )
 }
 
+function ServiceRequestListRail({
+  requests,
+  activeId,
+  loading,
+  error,
+  onRetry,
+}: {
+  requests: ServiceRequest[]
+  activeId: string | undefined
+  loading: boolean
+  error: string | null
+  onRetry: () => void
+}) {
+  const byUpdated = (left: ServiceRequest, right: ServiceRequest) =>
+    new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
+  const open = requests.filter((item) => item.status === 'open').sort(byUpdated)
+  const resolved = requests
+    .filter((item) => item.status === 'resolved')
+    .sort((left, right) => left.title.localeCompare(right.title, undefined, { sensitivity: 'base' }))
+  const ordered = [...open, ...resolved]
+
+  return (
+    <aside className="w-full lg:sticky lg:top-24">
+      <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2 className="text-sm font-semibold">Open requests</h2>
+          {!loading && !error ? (
+            <span className="text-xs text-slate-500 dark:text-slate-400">{open.length}</span>
+          ) : null}
+        </div>
+        <div className="max-h-[calc(100vh-8rem)] overflow-y-auto p-2">
+          {loading ? (
+            <LoadingState variant="skeleton" label="Loading requests" className="space-y-2 p-2">
+              <SkeletonBlock className="h-10 w-full" />
+              <SkeletonBlock className="h-10 w-full" />
+              <SkeletonBlock className="h-10 w-full" />
+            </LoadingState>
+          ) : error ? (
+            <ErrorState
+              title="Couldn't load requests"
+              message={error}
+              onRetry={onRetry}
+              className="py-6"
+            />
+          ) : ordered.length === 0 ? (
+            <p className="px-2 py-6 text-center text-sm text-slate-500 dark:text-slate-400">No open requests.</p>
+          ) : (
+            <ul className="space-y-1">
+              {ordered.map((item) => {
+                const active = item.id === activeId
+                const muted = item.status === 'resolved'
+                return (
+                  <li key={item.id}>
+                    <Link
+                      to={`/service-requests/${item.id}`}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'block rounded-md px-3 py-2.5',
+                        muted && 'text-slate-400 dark:text-slate-500',
+                        active
+                          ? 'bg-slate-100 dark:bg-slate-800'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      )}
+                    >
+                      <span className={cn('block truncate text-sm font-medium', muted && 'font-normal')}>
+                        {item.title}
+                      </span>
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={muted ? 'secondary' : priorityVariant(item.priority)}
+                          className={muted ? 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : undefined}
+                        >
+                          {item.priority}
+                        </Badge>
+                        <Badge
+                          variant={muted ? 'secondary' : statusVariant(item.status)}
+                          className={muted ? 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500' : undefined}
+                        >
+                          {item.status.replace('_', ' ')}
+                        </Badge>
+                      </span>
+                      {item.relatedAssetName ? (
+                        <span
+                          className={cn(
+                            'mt-1 block truncate text-xs',
+                            muted ? 'text-slate-400 dark:text-slate-500' : 'text-slate-500 dark:text-slate-400'
+                          )}
+                        >
+                          {item.relatedAssetName}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </aside>
+  )
+}
+
 function optimisticActivity(change: {
   eventType: ServiceRequestActivity['eventType']
   fromValue: string | null
@@ -124,6 +228,9 @@ function ServiceRequestDetailPage() {
   const [activities, setActivities] = useState<ServiceRequestActivity[]>([])
   const [activityLoading, setActivityLoading] = useState(false)
   const [activityError, setActivityError] = useState<string | null>(null)
+  const [requests, setRequests] = useState<ServiceRequest[]>([])
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState<string | null>(null)
   const lifecycleSeq = useRef(0)
 
   const loadActivity = useCallback(async (requestId: string) => {
@@ -185,9 +292,37 @@ function ServiceRequestDetailPage() {
     }
   }, [id, loadActivity])
 
+  const loadList = useCallback(async () => {
+    try {
+      setListLoading(true)
+      setListError(null)
+      const { serviceRequests } = await apiService.getServiceRequests()
+      setRequests(serviceRequests)
+    } catch (err) {
+      setListError(toUserMessage(err))
+    } finally {
+      setListLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void loadRequest()
   }, [loadRequest])
+
+  useEffect(() => {
+    void loadList()
+  }, [loadList])
+
+  useEffect(() => {
+    if (!request) return
+    setRequests((current) => {
+      const index = current.findIndex((item) => item.id === request.id)
+      if (index === -1) return [request, ...current]
+      const next = current.slice()
+      next[index] = request
+      return next
+    })
+  }, [request])
 
   const updateLifecycle = async (
     field: 'priority' | 'status',
@@ -234,8 +369,10 @@ function ServiceRequestDetailPage() {
         </Button>
       }
     >
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,48rem)_minmax(18rem,1fr)]">
+      <div className="min-w-0 w-full">
       {loading ? (
-        <LoadingState variant="skeleton" label="Loading service request" className="space-y-4 max-w-3xl">
+        <LoadingState variant="skeleton" label="Loading service request" className="space-y-4">
           <SkeletonBlock className="h-8 w-48" />
           <SkeletonBlock className="h-40 w-full" />
         </LoadingState>
@@ -426,6 +563,15 @@ function ServiceRequestDetailPage() {
           }
         />
       )}
+      </div>
+      <ServiceRequestListRail
+        requests={requests}
+        activeId={id}
+        loading={listLoading}
+        error={listError}
+        onRetry={() => void loadList()}
+      />
+      </div>
 
       {editOpen && request ? (
         <ServiceRequestFormDialog

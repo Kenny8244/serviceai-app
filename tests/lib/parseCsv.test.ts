@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { mapCsvRowsToAssets, parseCsv } from '@/lib/parseCsv'
+import {
+  applicableCsvSuggestions,
+  mapCsvRowsToAssets,
+  parseCsv,
+  parseCsvColumnSuggestions,
+} from '@/lib/parseCsv'
 
 describe('parseCsv', () => {
   it('reads headers and rows, trimming quotes', () => {
@@ -77,5 +82,36 @@ describe('mapCsvRowsToAssets', () => {
     expect(() => mapCsvRowsToAssets(table)).toThrow(
       'No name column found. This file has: sku, quantity. Add a column named name, product_name, item_name, asset_name, title, product, or item.'
     )
+  })
+
+  it('applies a suggested name column without replacing alias matches', () => {
+    const table = parseCsv('Product Title,Qty On Hand,Comments\nCooler,2,Leaks\n')
+    const suggestions = parseCsvColumnSuggestions(
+      {
+        columns: [
+          { header: 'Product Title', field: 'name' },
+          { header: 'Qty On Hand', field: 'quantity' },
+          { header: 'Comments', field: 'description' },
+          { header: 'Nope', field: 'sku' },
+        ],
+      },
+      table.headers
+    )
+    const applicable = applicableCsvSuggestions(table.headers, suggestions)
+    expect(applicable.map((item) => item.field)).toEqual(['name', 'quantity', 'description'])
+    const mapped = mapCsvRowsToAssets(table, applicable)
+    expect(mapped.ready[0]).toMatchObject({
+      name: 'Cooler',
+      quantity: 2,
+      description: 'Leaks',
+    })
+    expect(mapped.ignoredHeaders).toEqual([])
+  })
+
+  it('does not let a suggestion override a column aliases already mapped', () => {
+    const table = parseCsv('name,mystery\nBolt,aisle\n')
+    const suggestions = [{ header: 'mystery', field: 'name' as const }]
+    expect(applicableCsvSuggestions(table.headers, suggestions)).toEqual([])
+    expect(mapCsvRowsToAssets(table, suggestions).ready[0].name).toBe('Bolt')
   })
 })

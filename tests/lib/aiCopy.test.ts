@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import {
+  factualAssistantAnswer,
+  factualWorkspaceRecommendation,
+  parseAssistantAnswer,
+  parseDashboardRecommendation,
+  parseServiceRequestSuggestion,
+  matchMentionedAssets,
+  pickSuggestAssets,
+  QUIET_WORKSPACE_RECOMMENDATION,
+  summaryCopiesSource,
+  trimAssistantMessages,
+} from '@/lib/aiCopy'
+import { geminiConfigured, parseGeminiJsonText } from '../../worker/src/lib/gemini'
+
+describe('parseServiceRequestSuggestion', () => {
+  it('accepts a category, priority, and summary from the allowed lists', () => {
+    expect(
+      parseServiceRequestSuggestion({
+        category: 'Equipment',
+        priority: 'high',
+        summary: '  Freezer is warm.  ',
+      })
+    ).toEqual({
+      category: 'Equipment',
+      priority: 'high',
+      summary: 'Freezer is warm.',
+      relatedAssetId: null,
+      relatedAssetName: null,
+    })
+  })
+
+  it('keeps a product link only when the id was in the catalog', () => {
+    const catalog = [
+      { id: 'freezer-1', name: 'Frozen Aisle Case', sku: 'FRZ-1' },
+      { id: 'pasta-1', name: 'Store Brand Pasta', sku: null },
+    ]
+    expect(
+      parseServiceRequestSuggestion(
+        {
+          category: 'Equipment',
+          priority: 'high',
+          summary: 'The aisle freezer is warm. Check whether it is still cooling.',
+          assetId: 'freezer-1',
+        },
+        catalog
+      )?.relatedAssetName
+    ).toBe('Frozen Aisle Case')
+    expect(
+      parseServiceRequestSuggestion(
+        {
+          category: 'Equipment',
+          priority: 'high',
+          summary: 'The aisle freezer is warm. Check whether it is still cooling.',
+          assetId: 'made-up',
+        },
+        catalog
+      )?.relatedAssetId
+    ).toBeNull()
+  })
+
+  it('sends only products that share a word with the request', () => {
+    expect(
+      pickSuggestAssets(
+        [
+          { id: 'pasta', name: 'Store Brand Pasta', sku: null },
+          { id: 'freezer', name: 'Frozen Aisle Case', sku: 'FRZ-1' },
+        ],
+        'The frozen aisle case is warm'
+      ).map((asset) => asset.id)
+    ).toEqual(['freezer'])
+  })
+
+  it('returns no products when the question does not name one', () => {
+    expect(
+      matchMentionedAssets(
+        [
+          { id: 'oats', name: 'Oat Milk', sku: null },
+          { id: 'salt', name: 'Salt', sku: null },
+        ],
+        'What are we missing?'
+      )
+    ).toEqual([])
+  })
+
+  it('caps an unmatched catalog at the first 12 products', () => {
+    const assets = Array.from({ length: 20 }, (_, index) => ({
+      id: `item-${index}`,
+      name: `Item ${index}`,
+      sku: null,
+    }))
+    expect(pickSuggestAssets(assets, 'Freezer in the kitchen is warm')).toHaveLength(12)
+  })
+
+  it('rejects a category outside the form list', () => {
+    expect(
+      parseServiceRequestSuggestion({ category: 'Other', priority: 'low', summary: 'Note' })
+    ).toBeNull()
+  })
+
+  it('treats a titled restatement as a copy and keeps a real technician note', () => {
+    expect(summaryCopiesSource('Freezer in the kitchen is warm.', 'Freezer in the kitchen is warm')).toBe(
+      true
+    )
+    expect(
+      summaryCopiesSource(
+        'The kitchen freezer is warm. Check that it is still cooling and whether the food needs to be moved.',
+        'Freezer in the kitchen is warm'
+      )
+    ).toBe(false)
+  })
+})
+
+describe('dashboard recommendation copy', () => {
+  it('stays quiet when there is nothing to flag', () => {
+    expect(factualWorkspaceRecommendation(0, 0)).toEqual(QUIET_WORKSPACE_RECOMMENDATION)
+  })
+
+  it('mentions every stock and request count the assistant can see', () => {
+    expect(
+      factualAssistantAnswer({
+        lowStock: 1,
+        outOfStock: 2,
+        openRequests: 0,
+        inProgress: 1,
+        outOfStockNames: ['Vanilla Syrup', 'Paper Napkins'],
+      })
+    ).toBe(
+      "1 item is running low, you don't have Vanilla Syrup or Paper Napkins, and 1 request is in progress."
+    )
+  })
+
+  it('says when none of the four counts are raised', () => {
+    expect(factualAssistantAnswer({ lowStock: 0, outOfStock: 0, openRequests: 0, inProgress: 0 })).toBe(
+      "Nothing is running low, you aren't missing any tracked items, and there are no open or in-progress requests."
+    )
+  })
+
+  it('uses the live counts without extra claims', () => {
+    expect(factualWorkspaceRecommendation(1, 2).detail).toBe(
+      '1 item is low on stock and 2 requests are open.'
+    )
+  })
+
+  it('drops an empty model title', () => {
+    expect(parseDashboardRecommendation({ title: '  ', detail: 'Restock milk.' })).toBeNull()
+  })
+})
+
+describe('workspace assistant messages', () => {
+  it('keeps only the latest six turns and drops blanks', () => {
+    const raw = Array.from({ length: 8 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      content: `  note ${index}  `,
+    }))
+    raw.push({ role: 'user', content: '   ' })
+    expect(trimAssistantMessages(raw).map((message) => message.content)).toEqual([
+      'note 2',
+      'note 3',
+      'note 4',
+      'note 5',
+      'note 6',
+      'note 7',
+    ])
+  })
+
+  it('cuts each message at 500 characters', () => {
+    const [message] = trimAssistantMessages([{ role: 'user', content: 'a'.repeat(600) }])
+    expect(message.content).toHaveLength(500)
+  })
+
+  it('reads a model answer and drops an empty one', () => {
+    expect(parseAssistantAnswer({ answer: '  1 request is open.  ' })).toBe('1 request is open.')
+    expect(parseAssistantAnswer({ answer: '   ' })).toBeNull()
+  })
+})
+
+describe('gemini client helpers', () => {
+  it('treats a blank key as not configured', () => {
+    expect(geminiConfigured({})).toBe(false)
+    expect(geminiConfigured({ GEMINI_API_KEY: '  ' })).toBe(false)
+    expect(geminiConfigured({ GEMINI_API_KEY: 'your-key' })).toBe(false)
+    expect(geminiConfigured({ GEMINI_API_KEY: 'real-key' })).toBe(true)
+  })
+
+  it('parses JSON wrapped in extra text', () => {
+    expect(parseGeminiJsonText('note {"title":"Check","detail":"Milk is low."} thanks')).toEqual({
+      title: 'Check',
+      detail: 'Milk is low.',
+    })
+  })
+})

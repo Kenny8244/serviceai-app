@@ -8,6 +8,7 @@ import { getSelectedVertical } from '@/lib/verticalStorage'
 import { apiService } from '@/services/api'
 import { HeaderSlot, LayoutSlotsProvider } from './LayoutSlots'
 import { ImportProgressPanel } from './ImportProgressPanel'
+import { WorkspaceAssistant } from '@/components/ai/WorkspaceAssistant'
 
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
@@ -134,6 +135,7 @@ export function AppLayout() {
           </div>
         </div>
         <ImportProgressPanel />
+        <WorkspaceAssistant />
       </div>
     </LayoutSlotsProvider>
   )

@@ -60,7 +60,7 @@ function requireAdmin(env: Env): SupabaseClient {
   return admin
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
@@ -69,13 +69,13 @@ function objectTypeName(rel: ObjectTypeRel): string {
   return rel?.name?.trim() || ''
 }
 
-function asString(value: unknown): string | null {
+export function asString(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
   return trimmed ? trimmed : null
 }
 
-function asNumber(value: unknown): number | null {
+export function asNumber(value: unknown): number | null {
   if (value == null || value === '') return null
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
@@ -259,7 +259,7 @@ function asCatalogError(error: unknown): never {
   throw error
 }
 
-async function loadWorkspaceContext(
+export async function loadWorkspaceContext(
   env: Env,
   userId: string,
   preferredWorkspaceId?: string | null

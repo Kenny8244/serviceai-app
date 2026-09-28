@@ -26,6 +26,23 @@ export type MappedAssetRow = {
   description?: string
 }
 
+export const ASSET_CSV_FIELDS: AssetCsvField[] = [
+  'name',
+  'sku',
+  'category',
+  'quantity',
+  'minQuantity',
+  'unitCost',
+  'supplier',
+  'location',
+  'description',
+]
+
+export type CsvColumnSuggestion = {
+  header: string
+  field: AssetCsvField
+}
+
 const FIELD_ALIASES: Record<AssetCsvField, string[]> = {
   name: ['name', 'product_name', 'item_name', 'asset_name', 'title', 'product', 'item'],
   sku: ['sku', 'asset_id', 'code', 'article'],
@@ -110,12 +127,96 @@ function headersNotImported(headers: string[], columns: Partial<Record<AssetCsvF
   return headers.filter((header, index) => header.trim() && !used.has(index))
 }
 
-export function mapCsvRowsToAssets(table: CsvTable): {
+export function inspectCsvColumns(table: CsvTable): {
+  missingName: boolean
+  ignoredHeaders: string[]
+} {
+  const columns = columnIndexMap(table.headers)
+  return {
+    missingName: columns.name == null,
+    ignoredHeaders: headersNotImported(table.headers, columns),
+  }
+}
+
+const SAMPLE_HEADER_LIMIT = 24
+const SAMPLE_CELL_LIMIT = 80
+
+export function csvColumnPromptSample(table: CsvTable): { headers: string[]; sampleRows: string[][] } {
+  const headers = table.headers.slice(0, SAMPLE_HEADER_LIMIT)
+  const sampleRows = table.rows.slice(0, 2).map((row) =>
+    headers.map((_, index) => (row[index] ?? '').trim().slice(0, SAMPLE_CELL_LIMIT))
+  )
+  return { headers, sampleRows }
+}
+
+export function mergeCsvColumnSuggestions(
+  headers: string[],
+  base: Partial<Record<AssetCsvField, number>>,
+  suggestions: CsvColumnSuggestion[]
+): Partial<Record<AssetCsvField, number>> {
+  const next = { ...base }
+  const used = new Set(Object.values(next).filter((index): index is number => index != null))
+  const normalized = headers.map(normalizeHeader)
+
+  for (const suggestion of suggestions) {
+    if (!ASSET_CSV_FIELDS.includes(suggestion.field) || next[suggestion.field] != null) continue
+    const index = normalized.findIndex((header) => header === normalizeHeader(suggestion.header))
+    if (index < 0 || used.has(index)) continue
+    next[suggestion.field] = index
+    used.add(index)
+  }
+
+  return next
+}
+
+export function applicableCsvSuggestions(
+  headers: string[],
+  suggestions: CsvColumnSuggestion[]
+): CsvColumnSuggestion[] {
+  const base = columnIndexMap(headers)
+  const merged = mergeCsvColumnSuggestions(headers, base, suggestions)
+  return suggestions.filter(
+    (suggestion) => merged[suggestion.field] != null && merged[suggestion.field] !== base[suggestion.field]
+  )
+}
+
+export function parseCsvColumnSuggestions(raw: unknown, headers: string[]): CsvColumnSuggestion[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  const columns = (raw as { columns?: unknown }).columns
+  if (!Array.isArray(columns)) return []
+
+  const headerIndex = new Map(headers.map((header, index) => [normalizeHeader(header), index]))
+  const seenFields = new Set<AssetCsvField>()
+  const seenHeaders = new Set<number>()
+  const suggestions: CsvColumnSuggestion[] = []
+
+  for (const item of columns) {
+    if (!item || typeof item !== 'object') continue
+    const header = (item as { header?: unknown }).header
+    const field = (item as { field?: unknown }).field
+    if (typeof header !== 'string' || typeof field !== 'string') continue
+    if (!ASSET_CSV_FIELDS.includes(field as AssetCsvField)) continue
+    const index = headerIndex.get(normalizeHeader(header))
+    if (index == null || seenHeaders.has(index) || seenFields.has(field as AssetCsvField)) continue
+    seenHeaders.add(index)
+    seenFields.add(field as AssetCsvField)
+    suggestions.push({ header: headers[index], field: field as AssetCsvField })
+  }
+
+  return suggestions
+}
+
+export function mapCsvRowsToAssets(
+  table: CsvTable,
+  suggestions: CsvColumnSuggestion[] = []
+): {
   ready: MappedAssetRow[]
   skipped: number
   ignoredHeaders: string[]
 } {
-  const columns = columnIndexMap(table.headers)
+  const columns = suggestions.length
+    ? mergeCsvColumnSuggestions(table.headers, columnIndexMap(table.headers), suggestions)
+    : columnIndexMap(table.headers)
   if (columns.name == null) {
     throw new CsvMapError(missingNameColumnMessage(table.headers))
   }

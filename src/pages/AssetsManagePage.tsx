@@ -127,7 +127,7 @@ function AssetsManagePage() {
               </Button>
             </li>
           ))}
-        </ul>
+        </ul> 
       )}
 
       {deleteTarget ? (

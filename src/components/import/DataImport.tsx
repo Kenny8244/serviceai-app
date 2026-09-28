@@ -10,8 +10,20 @@ import { googleSheetsService, loadGoogleAPIs, type GoogleSheet } from '@/service
 import { getAssetImportSnapshot, startAssetImport } from '@/lib/assetImportJob'
 import { assessCsvFormat, CSV_MAX_BYTES, idleCsvChecks, type CsvFormatChecks } from '@/lib/csvFormatChecks'
 import { toUserMessage } from '@/lib/userFacingError'
-import { CsvMapError, mapCsvRowsToAssets, parseCsv, type MappedAssetRow } from '@/lib/parseCsv'
+import { loadCsvColumnSuggestions } from '@/lib/csvColumnSuggest'
+import { applyImportDefaults, type ImportDefaultsDraft } from '@/lib/importDefaults'
+import { loadImportDefaults } from '@/lib/loadImportDefaults'
+import {
+  CsvMapError,
+  mapCsvRowsToAssets,
+  parseCsv,
+  type CsvColumnSuggestion,
+  type CsvTable,
+  type MappedAssetRow,
+} from '@/lib/parseCsv'
 import { AssetImportPreview } from './AssetImportPreview'
+import { CsvColumnSuggestionBanner } from './CsvColumnSuggestion'
+import { ImportDefaultsBanner } from './ImportDefaultsBanner'
 import { CsvFormatTips } from './CsvFormatTips'
 import { ManualDataEntry } from './ManualDataEntry'
 
@@ -29,6 +41,9 @@ export function DataImport({ vertical }: DataImportProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [checks, setChecks] = useState<CsvFormatChecks>(idleCsvChecks)
+  const [sourceTable, setSourceTable] = useState<CsvTable | null>(null)
+  const [columnSuggestions, setColumnSuggestions] = useState<CsvColumnSuggestion[]>([])
+  const [importDraft, setImportDraft] = useState<ImportDefaultsDraft | null>(null)
   const [importMethod, setImportMethod] = useState<'csv' | 'sheets' | 'manual'>('csv')
 
   // Google Sheets state
@@ -44,9 +59,15 @@ export function DataImport({ vertical }: DataImportProps) {
     setReady([])
     setSkipped(0)
     setIgnored([])
+    setSourceTable(null)
+    setColumnSuggestions([])
+    setImportDraft(null)
   }
 
   const applyTable = (headers: string[], rows: string[][]) => {
+    setSourceTable(null)
+    setColumnSuggestions([])
+    setImportDraft(null)
     try {
       const mapped = mapCsvRowsToAssets({ headers, rows })
       setReady(mapped.ready)
@@ -61,6 +82,32 @@ export function DataImport({ vertical }: DataImportProps) {
           : toUserMessage(err) || 'We could not read that CSV file. Please try another file.'
       )
     }
+  }
+
+  const applyColumnSuggestions = async () => {
+    if (!sourceTable || columnSuggestions.length === 0) return
+    try {
+      const mapped = mapCsvRowsToAssets(sourceTable, columnSuggestions)
+      setReady(mapped.ready)
+      setSkipped(mapped.skipped)
+      setIgnored(mapped.ignoredHeaders)
+      setColumnSuggestions([])
+      setError(mapped.ready.length === 0 ? 'No rows with a name to import.' : null)
+      const draft = mapped.ready.length > 0 ? await loadImportDefaults(mapped.ready).catch(() => null) : null
+      setImportDraft(draft)
+    } catch (err) {
+      setError(
+        err instanceof CsvMapError
+          ? err.message
+          : toUserMessage(err) || 'We could not read that CSV file. Please try another file.'
+      )
+    }
+  }
+
+  const applyImportDraft = () => {
+    if (!importDraft) return
+    setReady((current) => applyImportDefaults(current, importDraft))
+    setImportDraft(null)
   }
 
   const runImport = () => {
@@ -138,8 +185,33 @@ export function DataImport({ vertical }: DataImportProps) {
     try {
       const text = await file.text()
       setChecks(assessCsvFormat(file, text))
-      const { headers, rows } = parseCsv(text)
-      applyTable(headers, rows)
+      const table = parseCsv(text)
+      setSourceTable(table)
+      let mappedError: string | null = null
+      let mappedReady: MappedAssetRow[] = []
+      try {
+        const mapped = mapCsvRowsToAssets(table)
+        mappedReady = mapped.ready
+        setReady(mapped.ready)
+        setSkipped(mapped.skipped)
+        setIgnored(mapped.ignoredHeaders)
+        if (mapped.ready.length === 0) mappedError = 'No rows with a name to import.'
+      } catch (err) {
+        setReady([])
+        setSkipped(0)
+        setIgnored([])
+        mappedError = err instanceof CsvMapError
+          ? err.message
+          : toUserMessage(err) || 'We could not read that CSV file. Please try another file.'
+      }
+      const suggestions = await loadCsvColumnSuggestions(table).catch(() => [])
+      setColumnSuggestions(suggestions)
+      const draft =
+        suggestions.length === 0 && mappedReady.length > 0
+          ? await loadImportDefaults(mappedReady).catch(() => null)
+          : null
+      setImportDraft(draft)
+      setError(mappedError)
     } catch (err) {
       clearMapped()
       setError(toUserMessage(err) || 'We could not read that CSV file. Please try another file.')
@@ -437,6 +509,20 @@ export function DataImport({ vertical }: DataImportProps) {
             message={error}
             className="py-6"
           />
+        ) : null}
+
+        {!loading ? (
+          <CsvColumnSuggestionBanner
+            suggestions={columnSuggestions}
+            onApply={() => {
+              void applyColumnSuggestions()
+            }}
+            disabled={loading}
+          />
+        ) : null}
+
+        {ready.length > 0 && !loading && !error ? (
+          <ImportDefaultsBanner draft={importDraft} onApply={applyImportDraft} disabled={loading} />
         ) : null}
 
         {ready.length > 0 && !loading && !error ? (

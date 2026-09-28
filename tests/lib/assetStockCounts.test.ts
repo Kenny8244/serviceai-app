@@ -6,6 +6,7 @@ import {
   summarizeAssetStock,
   type AssetStockSample,
 } from '../../worker/src/lib/assets'
+import { partitionStockSignals } from '../../worker/src/lib/stockSignals'
 
 const product = 'type-product'
 const equipment = 'type-equipment'
@@ -14,6 +15,25 @@ const quantityTypes = objectTypeIdsWithQuantity([
   { id: product, attributes: [{ name: 'quantity' }, { name: 'min_quantity' }] },
   { id: equipment, attributes: [{ name: 'serial_number' }] },
 ])
+
+describe('partitionStockSignals', () => {
+  it('keeps in-stock items under the threshold separate from zero quantity', () => {
+    const rows = [
+      { name: 'Milk', objectTypeId: product, quantity: 1, minQuantity: 2, supplier: 'Dairy', location: 'Aisle 1', category: 'Grocery' },
+      { name: 'Oats', objectTypeId: product, quantity: 0, minQuantity: 4, typeName: 'Product' },
+      { name: 'Empty bin', objectTypeId: product, quantity: 0, minQuantity: 0, category: 'Dry' },
+      { name: 'Plenty', objectTypeId: product, quantity: 9, minQuantity: 2 },
+      { name: 'Freezer', objectTypeId: equipment, quantity: 0, minQuantity: 1 },
+    ]
+
+    const split = partitionStockSignals(rows, quantityTypes)
+    expect(split.lowStock.total).toBe(1)
+    expect(split.lowStock.items[0]).toMatchObject({ name: 'Milk', supplier: 'Dairy', location: 'Aisle 1', category: 'Grocery' })
+    expect(split.outOfStock.total).toBe(2)
+    expect(split.outOfStock.items.map((item) => item.name)).toEqual(['Oats', 'Empty bin'])
+    expect(split.outOfStock.items[0].category).toBe('Product')
+  })
+})
 
 describe('summarizeAssetStock', () => {
   it('counts every asset as total and only in-stock items at or under the reorder threshold as low stock', () => {

@@ -103,7 +103,6 @@ export function Sidebar({
       label: 'Ask AI Assistant',
       icon: <MessageSquare className="h-5 w-5" />,
       path: '/soon/ask-ai',
-      disabled: true,
     },
     {
       id: 'search',
@@ -126,6 +125,11 @@ export function Sidebar({
     label: 'Settings',
     icon: <Settings className="h-5 w-5" />,
     path: '/settings',
+  }
+
+  const openAssistant = () => {
+    window.dispatchEvent(new Event('openWorkspaceAssistant'))
+    if (!isDesktop) onClose?.()
   }
 
   const handleNavigation = (path: string, disabled?: boolean) => {
@@ -155,7 +159,13 @@ export function Sidebar({
     return (
       <button
         type="button"
-        onClick={() => handleNavigation(item.path, item.disabled)}
+        onClick={() => {
+          if (item.id === 'ask-ai') {
+            openAssistant()
+            return
+          }
+          handleNavigation(item.path, item.disabled)
+        }}
         disabled={item.disabled}
         aria-label={item.label}
         aria-current={active ? 'page' : undefined}
@@ -262,7 +272,7 @@ export function Sidebar({
               </h4>
             </div>
             {quickActions.map((item) => (
-              <div key={item.id}>{renderNavButton(item, { muted: true })}</div>
+              <div key={item.id}>{renderNavButton(item, { muted: item.disabled })}</div>
             ))}
 
             <div className="my-2 mx-3 border-t border-slate-200 dark:border-border" />
@@ -274,6 +284,7 @@ export function Sidebar({
       <div className={`shrink-0 border-t border-slate-200 dark:border-border ${collapsed ? 'p-2 space-y-2' : 'px-3 py-2.5'}`}>
         {collapsed ? (
           <div className="flex flex-col items-center gap-2">
+            {renderNavButton(quickActions[0])}
             {renderNavButton(settingsItem)}
             <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
             <ThemeToggle compact />

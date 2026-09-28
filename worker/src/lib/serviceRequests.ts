@@ -43,7 +43,7 @@ export type UpdateServiceRequestInput = {
   watcherIds?: string[]
 }
 
-type AssetRel = { object_id?: string | null; name?: string | null } | { object_id?: string | null; name?: string | null }[] | null
+export type AssetRel = { object_id?: string | null; name?: string | null } | { object_id?: string | null; name?: string | null }[] | null
 
 type ServiceRequestRow = {
   ticket_id: string
@@ -73,7 +73,7 @@ function requireAdmin(env: Env): SupabaseClient {
   return admin
 }
 
-function asString(value: unknown): string | null {
+export function asString(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
   return trimmed ? trimmed : null
@@ -113,7 +113,7 @@ function requireStatus(value: unknown): ServiceRequest['status'] {
   return parsed
 }
 
-function relatedAsset(rel: AssetRel): { id: string | null; name: string | null } {
+export function relatedAsset(rel: AssetRel): { id: string | null; name: string | null } {
   const row = Array.isArray(rel) ? rel[0] : rel
   const id = asString(row?.object_id)
   const name = asString(row?.name)
@@ -147,7 +147,7 @@ export function mapRowToServiceRequest(
   }
 }
 
-async function loadWorkspaceContext(
+export async function loadWorkspaceContext(
   env: Env,
   userId: string,
   preferredWorkspaceId?: string | null
@@ -227,7 +227,7 @@ async function assertWorkspaceMemberIds(
   return unique
 }
 
-async function loadProfileNames(
+export async function loadProfileNames(
   admin: SupabaseClient,
   ids: string[]
 ): Promise<Map<string, string>> {
@@ -329,10 +329,11 @@ async function hydrateServiceRequests(
   })
 }
 
-export async function countOpenWorkspaceServiceRequests(
+async function countWorkspaceServiceRequestsByStatus(
   env: Env,
   userId: string,
-  preferredWorkspaceId?: string | null
+  preferredWorkspaceId: string | null | undefined,
+  status: 'open' | 'in_progress'
 ): Promise<number> {
   const context = await loadWorkspaceContext(env, userId, preferredWorkspaceId)
   if (!context) return 0
@@ -341,14 +342,30 @@ export async function countOpenWorkspaceServiceRequests(
     .from('service_requests')
     .select('ticket_id', { count: 'exact', head: true })
     .eq('workspace_id', context.workspaceId)
-    .eq('status', 'open')
+    .eq('status', status)
 
   if (error) {
-    console.error('Failed to count open service requests:', error.message)
-    throw new ServiceRequestsHttpError('Could not count open service requests.', 500)
+    console.error(`Failed to count ${status} service requests:`, error.message)
+    throw new ServiceRequestsHttpError('Could not count service requests.', 500)
   }
 
   return count ?? 0
+}
+
+export function countOpenWorkspaceServiceRequests(
+  env: Env,
+  userId: string,
+  preferredWorkspaceId?: string | null
+): Promise<number> {
+  return countWorkspaceServiceRequestsByStatus(env, userId, preferredWorkspaceId, 'open')
+}
+
+export function countInProgressWorkspaceServiceRequests(
+  env: Env,
+  userId: string,
+  preferredWorkspaceId?: string | null
+): Promise<number> {
+  return countWorkspaceServiceRequestsByStatus(env, userId, preferredWorkspaceId, 'in_progress')
 }
 
 export async function listWorkspaceServiceRequests(
