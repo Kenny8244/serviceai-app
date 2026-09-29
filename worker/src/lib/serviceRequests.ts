@@ -702,21 +702,48 @@ export type RecentWorkspaceActivity = {
   toValue: string | null
 }
 
+export async function countWorkspaceActivitySince(
+  env: Env,
+  userId: string,
+  preferredWorkspaceId: string | null | undefined,
+  since: string
+): Promise<number> {
+  const context = await loadWorkspaceContext(env, userId, preferredWorkspaceId)
+  if (!context) return 0
+
+  const { count, error } = await context.admin
+    .from('service_request_activity')
+    .select('id', { count: 'exact', head: true })
+    .eq('workspace_id', context.workspaceId)
+    .gte('created_at', since)
+
+  if (error) {
+    console.error('Failed to count recent service request activity:', error.message)
+    throw new ServiceRequestsHttpError('Could not load recent activity.', 500)
+  }
+
+  return count ?? 0
+}
+
 export async function listRecentWorkspaceActivity(
   env: Env,
   userId: string,
   preferredWorkspaceId?: string | null,
-  limit = 8
+  limit = 8,
+  since?: string | null
 ): Promise<RecentWorkspaceActivity[]> {
   const context = await loadWorkspaceContext(env, userId, preferredWorkspaceId)
   if (!context) return []
 
-  const { data, error } = await context.admin
+  let query = context.admin
     .from('service_request_activity')
     .select('id, ticket_id, event_type, from_value, to_value, created_at')
     .eq('workspace_id', context.workspaceId)
     .order('created_at', { ascending: false })
     .limit(limit)
+  if (since) query = query.gte('created_at', since)
+
+  const { data, error } = await query
 
   if (error) {
     console.error('Failed to load recent service request activity:', error.message)

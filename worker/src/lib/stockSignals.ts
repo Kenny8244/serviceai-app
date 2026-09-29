@@ -11,6 +11,7 @@ import {
 import { listWorkspaceObjectTypes } from './objectTypes'
 
 export type StockSignal = {
+  id: string
   name: string
   sku: string | null
   quantity: number
@@ -21,6 +22,7 @@ export type StockSignal = {
 }
 
 export type StockSignalInput = {
+  id?: string
   name: string
   objectTypeId: string
   quantity: number
@@ -32,13 +34,14 @@ export type StockSignalInput = {
   typeName?: string | null
 }
 
-const STOCK_SIGNAL_CAP = 8
+const STOCK_SIGNAL_CAP = 24
 
 function stockSignal(row: StockSignalInput): StockSignal | null {
   const name = row.name.trim().slice(0, 80)
   if (!name) return null
   const category = row.category?.trim() || row.typeName?.trim() || null
   return {
+    id: row.id?.trim() || '',
     name,
     sku: row.sku?.trim().slice(0, 40) || null,
     quantity: row.quantity,
@@ -101,7 +104,7 @@ export async function listLowStockSignals(
 
   const { data, error } = await context.admin
     .from('objects')
-    .select('name, object_type_id, custom_fields')
+    .select('object_id, name, object_type_id, custom_fields')
     .eq('workspace_id', context.workspaceId)
     .eq('is_deleted', false)
 
@@ -110,11 +113,12 @@ export async function listLowStockSignals(
     throw new AssetsHttpError('Could not load assets.', 500)
   }
 
-  const rows: StockSignalInput[] = ((data ?? []) as Array<{ name?: string; object_type_id?: string; custom_fields?: unknown }>).map(
+  const rows: StockSignalInput[] = ((data ?? []) as Array<{ object_id?: string; name?: string; object_type_id?: string; custom_fields?: unknown }>).map(
     (row) => {
       const fields = asRecord(row.custom_fields)
       const objectTypeId = row.object_type_id ?? ''
       return {
+        id: row.object_id ?? '',
         name: row.name ?? '',
         objectTypeId,
         quantity: asNumber(fields.quantity) ?? 0,
@@ -132,6 +136,7 @@ export async function listLowStockSignals(
 }
 
 export type MentionedStock = {
+  id: string
   name: string
   sku: string | null
   quantity: number | null
@@ -186,6 +191,7 @@ export async function listMentionedStock(
     if (!row) return []
     return [
       {
+        id: match.id,
         name: match.name,
         sku: match.sku,
         quantity: row.quantity,

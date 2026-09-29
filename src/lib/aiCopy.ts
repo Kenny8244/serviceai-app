@@ -25,12 +25,36 @@ export type DashboardAiRecommendation = {
 
 export const QUIET_WORKSPACE_RECOMMENDATION: DashboardAiRecommendation = {
   title: 'Workspace check',
-  detail: 'No low-stock items or open requests to highlight.',
+  detail:
+    'Nothing is running low, nothing is missing, there are no open or in-progress requests, and no requests changed in the last 24 hours.',
+}
+
+export const SUMMARY_UNAVAILABLE: DashboardAiRecommendation = {
+  title: 'Workspace check',
+  detail: "The workspace summary couldn't be checked.",
+}
+
+export type AiMention = {
+  name: string
+  href: string
+}
+
+export type MentionSpan = {
+  text: string
+  href?: string
 }
 
 const SUMMARY_LIMIT = 180
 const TITLE_LIMIT = 80
-const DETAIL_LIMIT = 280
+const DETAIL_LIMIT = 600
+
+function clipText(value: string, limit: number): string {
+  const text = value.trim()
+  if (text.length <= limit) return text
+  const clipped = text.slice(0, limit)
+  const breakAt = clipped.lastIndexOf(' ')
+  return (breakAt > 0 ? clipped.slice(0, breakAt) : clipped).trim()
+}
 
 function isCategory(value: unknown): value is ServiceRequestCategory {
   return typeof value === 'string' && (SERVICE_REQUEST_CATEGORIES as readonly string[]).includes(value)
@@ -81,16 +105,22 @@ function cleanedSuggestAssets(
   return cleaned
 }
 
+const NAME_STOP_WORDS = new Set(['the', 'and', 'for', 'you', 'are', 'was', 'not', 'but'])
+
+function rankTokens(text: string): string[] {
+  return normalizeForCompare(text)
+    .split(' ')
+    .filter((token) => token.length >= 3 && !NAME_STOP_WORDS.has(token))
+}
+
 function rankMentionedAssets(assets: readonly SuggestAssetCandidate[], text: string): SuggestAssetCandidate[] {
-  const tokens = normalizeForCompare(text).split(' ').filter((token) => token.length >= 4)
+  const tokens = rankTokens(text)
   const sharesWord = (word: string) =>
     tokens.some(
-      (token) => token === word || (token.slice(0, 4) === word.slice(0, 4) && token.length >= 5 && word.length >= 5)
+      (token) => token === word || (token.length >= 5 && word.length >= 5 && token.slice(0, 4) === word.slice(0, 4))
     )
   const score = (candidate: SuggestAssetCandidate) => {
-    const words = normalizeForCompare(`${candidate.name} ${candidate.sku ?? ''}`)
-      .split(' ')
-      .filter((token) => token.length >= 4)
+    const words = rankTokens(`${candidate.name} ${candidate.sku ?? ''}`)
     return words.reduce((total, word) => total + (sharesWord(word) ? 1 : 0), 0)
   }
   return assets
@@ -155,7 +185,7 @@ export function parseDashboardRecommendation(raw: unknown): DashboardAiRecommend
   const record = asRecord(raw)
   if (!record || typeof record.title !== 'string' || typeof record.detail !== 'string') return null
   const title = record.title.trim().slice(0, TITLE_LIMIT)
-  const detail = record.detail.trim().slice(0, DETAIL_LIMIT)
+  const detail = clipText(record.detail, DETAIL_LIMIT)
   if (!title || !detail) return null
   return { title, detail }
 }
@@ -199,54 +229,161 @@ function humanList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')}, or ${names[names.length - 1]}`
 }
 
-export function factualAssistantAnswer(counts: {
-  lowStock: number
-  outOfStock: number
-  openRequests: number
-  inProgress: number
+export type WorkspaceFactCounts = {
+  lowStock: number | null
+  outOfStock: number | null
+  openRequests: number | null
+  inProgress: number | null
+  recentActivity: number | null
   outOfStockNames?: string[]
-}): string {
+}
+
+export function workspaceSnapshotIsQuiet(counts: WorkspaceFactCounts): boolean {
+  return (
+    counts.lowStock === 0 &&
+    counts.outOfStock === 0 &&
+    counts.openRequests === 0 &&
+    counts.inProgress === 0 &&
+    counts.recentActivity === 0
+  )
+}
+
+function countPhrase(count: number, one: string, many: string): string {
+  return count === 1 ? one : many.replace('{n}', String(count))
+}
+
+function workspaceFactParts(counts: WorkspaceFactCounts): string[] {
   const parts: string[] = []
-  if (counts.lowStock > 0) {
-    parts.push(counts.lowStock === 1 ? '1 item is running low' : `${counts.lowStock} items are running low`)
+  if (counts.lowStock == null) {
+    parts.push("low stock couldn't be checked")
+  } else if (counts.lowStock > 0) {
+    parts.push(countPhrase(counts.lowStock, '1 item is running low', '{n} items are running low'))
   }
-  if (counts.outOfStock > 0) {
+  if (counts.outOfStock == null) {
+    parts.push("missing items couldn't be checked")
+  } else if (counts.outOfStock > 0) {
     const names = (counts.outOfStockNames ?? []).map((name) => name.trim()).filter(Boolean)
     const hidden = counts.outOfStock - names.length
     if (names.length === 0) {
-      parts.push(counts.outOfStock === 1 ? "you don't have 1 item" : `you don't have ${counts.outOfStock} items`)
+      parts.push(countPhrase(counts.outOfStock, "you don't have 1 item", "you don't have {n} items"))
     } else if (hidden > 0) {
       parts.push(`you don't have ${humanList(names)}, and ${hidden} more`)
     } else {
       parts.push(`you don't have ${humanList(names)}`)
     }
   }
-  if (counts.openRequests > 0) {
-    parts.push(counts.openRequests === 1 ? '1 request is still open' : `${counts.openRequests} requests are still open`)
+  if (counts.openRequests == null) {
+    parts.push("open requests couldn't be checked")
+  } else if (counts.openRequests > 0) {
+    parts.push(countPhrase(counts.openRequests, '1 request is still open', '{n} requests are still open'))
   }
-  if (counts.inProgress > 0) {
+  if (counts.inProgress == null) {
+    parts.push("in-progress requests couldn't be checked")
+  } else if (counts.inProgress > 0) {
+    parts.push(countPhrase(counts.inProgress, '1 request is in progress', '{n} requests are in progress'))
+  }
+  if (counts.recentActivity == null) {
+    parts.push("request changes from the last 24 hours couldn't be checked")
+  } else if (counts.recentActivity > 0) {
     parts.push(
-      counts.inProgress === 1 ? '1 request is in progress' : `${counts.inProgress} requests are in progress`
+      countPhrase(
+        counts.recentActivity,
+        '1 request changed in the last 24 hours',
+        '{n} requests changed in the last 24 hours'
+      )
     )
   }
-  if (parts.length === 0) {
-    return "Nothing is running low, you aren't missing any tracked items, and there are no open or in-progress requests."
-  }
-  const sentence = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`
+  return parts
+}
+
+function joinFactParts(parts: string[]): string {
+  const sentence =
+    parts.length <= 1
+      ? (parts[0] ?? '')
+      : parts.length === 2
+        ? `${parts[0]} and ${parts[1]}`
+        : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`
 }
 
-export function factualWorkspaceRecommendation(
+export function factualAssistantAnswer(counts: WorkspaceFactCounts): string {
+  if (workspaceSnapshotIsQuiet(counts)) return QUIET_WORKSPACE_RECOMMENDATION.detail
+  const parts = workspaceFactParts(counts)
+  if (parts.length === 0) return QUIET_WORKSPACE_RECOMMENDATION.detail
+  return joinFactParts(parts)
+}
+
+/** Immediate dashboard line from the counts already on the overview. Null waits for the fuller note. */
+export function instantWorkspaceRecommendation(
   lowStock: number,
-  openRequests: number
-): DashboardAiRecommendation {
+  openRequests: number | null
+): DashboardAiRecommendation | null {
+  if (lowStock === 0 && openRequests === 0) return null
   const parts: string[] = []
   if (lowStock > 0) {
     parts.push(lowStock === 1 ? '1 item is low on stock' : `${lowStock} items are low on stock`)
   }
-  if (openRequests > 0) {
+  if (openRequests == null) {
+    parts.push("open requests couldn't be checked")
+  } else if (openRequests > 0) {
     parts.push(openRequests === 1 ? '1 request is open' : `${openRequests} requests are open`)
   }
-  if (parts.length === 0) return QUIET_WORKSPACE_RECOMMENDATION
-  return { title: 'Workspace check', detail: `${parts.join(' and ')}.` }
+  if (parts.length === 0) return null
+  return { title: 'Workspace check', detail: joinFactParts(parts) }
+}
+
+export function factualWorkspaceRecommendation(counts: WorkspaceFactCounts): DashboardAiRecommendation {
+  if (workspaceSnapshotIsQuiet(counts)) return QUIET_WORKSPACE_RECOMMENDATION
+  return { title: 'Workspace check', detail: factualAssistantAnswer(counts) }
+}
+
+/** Names that appear in the text and point at exactly one record. Longer names come first. */
+export function mentionsForText(
+  text: string,
+  candidates: ReadonlyArray<{ name: string; href: string }>
+): AiMention[] {
+  const hrefsByName = new Map<string, Set<string>>()
+  for (const candidate of candidates) {
+    const name = candidate.name.trim()
+    const href = candidate.href.trim()
+    if (!name || !href) continue
+    const hrefs = hrefsByName.get(name) ?? new Set<string>()
+    hrefs.add(href)
+    hrefsByName.set(name, hrefs)
+  }
+  return [...hrefsByName.entries()]
+    .filter(([name, hrefs]) => hrefs.size === 1 && text.includes(name))
+    .map(([name, hrefs]) => ({ name, href: [...hrefs][0] }))
+    .sort((left, right) => right.name.length - left.name.length)
+}
+
+/** Split text so an exact name becomes a link without matching inside a longer word or a longer name. */
+export function linkifyMentions(text: string, mentions: readonly AiMention[]): MentionSpan[] {
+  const ranges: Array<{ start: number; end: number; href: string }> = []
+  const occupied = (start: number, end: number) => ranges.some((range) => start < range.end && end > range.start)
+  const isBoundary = (char: string | undefined) => !char || !/[A-Za-z0-9]/.test(char)
+  const ordered = [...mentions].sort((left, right) => right.name.length - left.name.length)
+  for (const mention of ordered) {
+    if (!mention.name) continue
+    let from = 0
+    while (from < text.length) {
+      const start = text.indexOf(mention.name, from)
+      if (start < 0) break
+      const end = start + mention.name.length
+      if (isBoundary(text[start - 1]) && isBoundary(text[end]) && !occupied(start, end)) {
+        ranges.push({ start, end, href: mention.href })
+      }
+      from = start + mention.name.length
+    }
+  }
+  ranges.sort((left, right) => left.start - right.start)
+  const spans: MentionSpan[] = []
+  let cursor = 0
+  for (const range of ranges) {
+    if (range.start > cursor) spans.push({ text: text.slice(cursor, range.start) })
+    spans.push({ text: text.slice(range.start, range.end), href: range.href })
+    cursor = range.end
+  }
+  if (cursor < text.length) spans.push({ text: text.slice(cursor) })
+  return spans.length > 0 ? spans : [{ text }]
 }

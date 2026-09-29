@@ -10,10 +10,11 @@ import {
 
 const PRIORITIES = new Set(['low', 'medium', 'high', 'urgent'])
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 }
-const REQUEST_SIGNAL_CAP = 8
+const REQUEST_SIGNAL_CAP = 24
 const REQUEST_SUMMARY_LIMIT = 160
 
 export type RequestSignal = {
+  id: string
   title: string
   priority: string
   status: 'open' | 'in_progress'
@@ -24,6 +25,7 @@ export type RequestSignal = {
 }
 
 export type RequestSignalInput = {
+  id?: string | null
   title?: string | null
   description?: string | null
   category?: string | null
@@ -47,6 +49,7 @@ export function prepareRequestSignals(
       const assetName = (row.assetName ?? '').trim().slice(0, 80)
       const assignee = (row.assigneeName ?? '').trim().slice(0, 80)
       return {
+        id: (row.id ?? '').trim(),
         title,
         priority: row.priority && PRIORITIES.has(row.priority) ? row.priority : 'medium',
         status,
@@ -73,7 +76,7 @@ export async function listWorkspaceRequestSignals(
   const { data, error } = await context.admin
     .from('service_requests')
     .select(
-      'title, description, category, type, priority, status, assignee, related_asset:objects!related_asset_object_id(name)'
+      'ticket_id, title, description, category, type, priority, status, assignee, related_asset:objects!related_asset_object_id(name)'
     )
     .eq('workspace_id', context.workspaceId)
     .in('status', ['open', 'in_progress'])
@@ -86,6 +89,7 @@ export async function listWorkspaceRequestSignals(
   }
 
   const rows = (data ?? []) as Array<{
+    ticket_id?: string | null
     title?: string | null
     description?: string | null
     category?: string | null
@@ -102,6 +106,7 @@ export async function listWorkspaceRequestSignals(
   const inputs: RequestSignalInput[] = rows.map((row) => {
     const assigneeId = asString(row.assignee)
     return {
+      id: row.ticket_id,
       title: row.title,
       description: row.description,
       category: row.category,

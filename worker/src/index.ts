@@ -52,13 +52,11 @@ import { syncAllLinkedSheets } from './lib/sheetSync'
 import { isValidVerticalId, resolveUserVertical, saveTenantVertical } from './lib/tenantVertical'
 import { getSupabaseConfigStatus } from './lib/supabase'
 import { readCsvColumnBody, readImportDefaultsBody, readServiceRequestSuggestBody, suggestCsvColumns, suggestImportDefaults, suggestServiceRequest } from './lib/aiSuggest'
-import { factualWorkspaceRecommendation, pickSuggestAssets, trimAssistantMessages } from '../../src/lib/aiCopy'
+import { instantWorkspaceRecommendation, mentionsForText, pickSuggestAssets, trimAssistantMessages } from '../../src/lib/aiCopy'
 import { geminiConfigured } from './lib/gemini'
 import { resolveDashboardRecommendation } from './lib/workspaceRecommendation'
 import { answerWorkspaceQuestion } from './lib/workspaceAssistant'
-import { listWorkspaceRequestSignals } from './lib/requestSignals'
-import { listLowStockSignals } from './lib/stockSignals'
-import { loadWorkspaceAiSnapshot } from './lib/workspaceSnapshot'
+import { loadWorkspaceAiSnapshot, snapshotMentionCandidates } from './lib/workspaceSnapshot'
 import {
   AI_FORMS,
   AI_SEARCH_DATA,
@@ -500,12 +498,10 @@ app.get('/api/dashboard/overview', async (c) => {
   const payload = await verifyToken(c.env, token)
   if (!payload) return c.json(overview)
 
-  const [openResult, assetResult, activityResult, stockResult, requestResult] = await Promise.allSettled([
+  const [openResult, assetResult, activityResult] = await Promise.allSettled([
     countOpenWorkspaceServiceRequests(c.env, payload.userId, payload.workspaceId),
     countWorkspaceAssetHealth(c.env, payload.userId, payload.workspaceId),
     listRecentWorkspaceActivity(c.env, payload.userId, payload.workspaceId),
-    listLowStockSignals(c.env, payload.userId, payload.workspaceId),
-    listWorkspaceRequestSignals(c.env, payload.userId, payload.workspaceId),
   ])
 
   if (assetResult.status === 'rejected') {
@@ -526,20 +522,8 @@ app.get('/api/dashboard/overview', async (c) => {
 
   stats = applyLiveAssetStats(stats, assetResult.value)
 
-  if (stockResult.status === 'rejected') {
-    console.error('Dashboard low-stock sample failed:', stockResult.reason)
-  }
-  if (requestResult.status === 'rejected') {
-    console.error('Dashboard open-request sample failed:', requestResult.reason)
-  }
-
-  const openRequestTotal =
-    openResult.status === 'fulfilled'
-      ? openResult.value
-      : requestResult.status === 'fulfilled'
-        ? requestResult.value.openRequests.length
-        : 0
-  const aiRecommendation = factualWorkspaceRecommendation(assetResult.value.lowStock, openRequestTotal)
+  const openRequestTotal = openResult.status === 'fulfilled' ? openResult.value : null
+  const aiRecommendation = instantWorkspaceRecommendation(assetResult.value.lowStock, openRequestTotal)
 
   const liveOverview = { ...overview, stats, aiRecommendation }
   if (activityResult.status === 'fulfilled') {
@@ -554,7 +538,11 @@ app.get('/api/dashboard/recommendation', requireAuth, async (c) => {
   const user = c.get('user')
   const snapshot = await loadWorkspaceAiSnapshot(c.env, user)
   const aiRecommendation = await resolveDashboardRecommendation(c.env, user.workspaceId, snapshot)
-  return c.json({ aiRecommendation })
+  const mentions = mentionsForText(
+    `${aiRecommendation.title} ${aiRecommendation.detail}`,
+    snapshotMentionCandidates(snapshot)
+  )
+  return c.json({ aiRecommendation, mentions })
 })
 
 app.get('/api/dashboard/metrics', requireAuth, (c) =>

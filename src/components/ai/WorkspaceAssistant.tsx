@@ -2,12 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Loader2, Send, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import type { AiMention } from '@/lib/aiCopy'
+import { LinkedMentionText } from '@/components/ai/LinkedMentionText'
 import { toUserMessage } from '@/lib/userFacingError'
 import { apiService } from '@/services/api'
 
 type ChatMessage = {
   role: 'user' | 'assistant'
   content: string
+  mentions?: AiMention[]
 }
 
 const SUGGESTIONS = ['What are we missing?', 'Which requests are in progress?']
@@ -51,7 +54,7 @@ export function WorkspaceAssistant() {
     setSending(true)
     try {
       const result = await apiService.queryAIAssistant(next)
-      setMessages((current) => [...current, { role: 'assistant', content: result.answer }])
+      setMessages((current) => [...current, { role: 'assistant', content: result.answer, mentions: result.mentions }])
     } catch (err) {
       setError(toUserMessage(err))
     } finally {
@@ -152,7 +155,7 @@ function Bubble({ message }: { message: ChatMessage }) {
             : 'max-w-[85%] rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-sm leading-relaxed text-slate-800 dark:bg-muted dark:text-foreground'
         }
       >
-        {message.content}
+        {mine ? message.content : <LinkedMentionText text={message.content} mentions={message.mentions} />}
       </p>
     </div>
   )

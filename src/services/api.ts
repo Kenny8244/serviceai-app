@@ -1,4 +1,4 @@
-import type { ServiceRequestSuggestion } from '@/lib/aiCopy';
+import type { AiMention, ServiceRequestSuggestion } from '@/lib/aiCopy';
 import type { ImportDefaultRow, ImportDefaultsDraft } from '@/lib/importDefaults';
 import type { CsvColumnSuggestion } from '@/lib/parseCsv';
 import { isPublicAuthUrl, notifyAuthSessionChanged } from '@/lib/authSession';
@@ -474,7 +474,8 @@ export interface DashboardOverview {
   aiRecommendation: {
     title: string
     detail: string
-  }
+    mentions?: AiMention[]
+  } | null
 }
 
 const dashboardCache = createShellCache<DashboardOverview>()
@@ -847,13 +848,12 @@ class ApiService {
     })
   }
 
-  async getDashboardRecommendation(): Promise<DashboardOverview['aiRecommendation']> {
+  async getDashboardRecommendation(): Promise<{ aiRecommendation: NonNullable<DashboardOverview['aiRecommendation']>; mentions: AiMention[] }> {
     const response = await fetch(`${API_BASE_URL}/dashboard/recommendation`, {
       method: 'GET',
       headers: this.getAuthHeaders(),
     });
-    const data = await this.handleResponse<{ aiRecommendation: DashboardOverview['aiRecommendation'] }>(response);
-    return data.aiRecommendation;
+    return this.handleResponse<{ aiRecommendation: NonNullable<DashboardOverview['aiRecommendation']>; mentions: AiMention[] }>(response);
   }
 
   prefetchShell(verticalId: string): void {
@@ -905,13 +905,13 @@ class ApiService {
 
   async queryAIAssistant(
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
-  ): Promise<{ available: boolean; answer: string }> {
+  ): Promise<{ available: boolean; answer: string; mentions: AiMention[] }> {
     const response = await fetch(`${API_BASE_URL}/assistant/query`, {
       method: 'POST',
       headers: this.getAuthHeaders(true),
       body: JSON.stringify({ messages }),
     });
-    return this.handleResponse<{ available: boolean; answer: string }>(response);
+    return this.handleResponse<{ available: boolean; answer: string; mentions: AiMention[] }>(response);
   }
 
   async markAlertAsRead(alertId: string) {

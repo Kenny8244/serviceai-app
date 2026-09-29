@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   factualAssistantAnswer,
   factualWorkspaceRecommendation,
+  instantWorkspaceRecommendation,
+  linkifyMentions,
+  mentionsForText,
   parseAssistantAnswer,
   parseDashboardRecommendation,
   parseServiceRequestSuggestion,
@@ -83,6 +86,18 @@ describe('parseServiceRequestSuggestion', () => {
     ).toEqual([])
   })
 
+  it('matches a three-letter product word and ignores stop words', () => {
+    expect(
+      matchMentionedAssets(
+        [
+          { id: 'lid', name: 'Unpriced Lid', sku: null },
+          { id: 'the', name: 'The Napkin', sku: null },
+        ],
+        'Where is the lid?'
+      ).map((asset) => asset.id)
+    ).toEqual(['lid'])
+  })
+
   it('caps an unmatched catalog at the first 12 products', () => {
     const assets = Array.from({ length: 20 }, (_, index) => ({
       id: `item-${index}`,
@@ -111,9 +126,37 @@ describe('parseServiceRequestSuggestion', () => {
   })
 })
 
+const quietCounts = {
+  lowStock: 0,
+  outOfStock: 0,
+  openRequests: 0,
+  inProgress: 0,
+  recentActivity: 0,
+}
+
 describe('dashboard recommendation copy', () => {
-  it('stays quiet when there is nothing to flag', () => {
-    expect(factualWorkspaceRecommendation(0, 0)).toEqual(QUIET_WORKSPACE_RECOMMENDATION)
+  it('waits for the fuller note when low stock and open requests are both zero', () => {
+    expect(instantWorkspaceRecommendation(0, 0)).toBeNull()
+  })
+
+  it('says when open requests could not be checked', () => {
+    expect(instantWorkspaceRecommendation(0, null)?.detail).toBe("Open requests couldn't be checked.")
+  })
+
+  it('stays quiet only when stock, requests, and the last 24 hours are all empty', () => {
+    expect(factualWorkspaceRecommendation(quietCounts)).toEqual(QUIET_WORKSPACE_RECOMMENDATION)
+    expect(
+      factualWorkspaceRecommendation({ ...quietCounts, outOfStock: 1, outOfStockNames: ['Vanilla Syrup'] }).detail
+    ).toBe("You don't have Vanilla Syrup.")
+    expect(factualWorkspaceRecommendation({ ...quietCounts, recentActivity: 2 }).detail).toBe(
+      '2 requests changed in the last 24 hours.'
+    )
+  })
+
+  it('does not treat a failed count as zero', () => {
+    expect(factualWorkspaceRecommendation({ ...quietCounts, lowStock: null }).detail).toBe(
+      "Low stock couldn't be checked."
+    )
   })
 
   it('mentions every stock and request count the assistant can see', () => {
@@ -123,6 +166,7 @@ describe('dashboard recommendation copy', () => {
         outOfStock: 2,
         openRequests: 0,
         inProgress: 1,
+        recentActivity: 0,
         outOfStockNames: ['Vanilla Syrup', 'Paper Napkins'],
       })
     ).toBe(
@@ -130,20 +174,42 @@ describe('dashboard recommendation copy', () => {
     )
   })
 
-  it('says when none of the four counts are raised', () => {
-    expect(factualAssistantAnswer({ lowStock: 0, outOfStock: 0, openRequests: 0, inProgress: 0 })).toBe(
-      "Nothing is running low, you aren't missing any tracked items, and there are no open or in-progress requests."
-    )
+  it('says when none of the counts are raised', () => {
+    expect(factualAssistantAnswer(quietCounts)).toBe(QUIET_WORKSPACE_RECOMMENDATION.detail)
   })
 
   it('uses the live counts without extra claims', () => {
-    expect(factualWorkspaceRecommendation(1, 2).detail).toBe(
+    expect(instantWorkspaceRecommendation(1, 2)?.detail).toBe(
       '1 item is low on stock and 2 requests are open.'
     )
   })
 
+  it('links an exact name and skips a duplicate or a longer word', () => {
+    const mentions = mentionsForText('Check Salt and Salted Caramel. Cafe Ice Machine is low.', [
+      { name: 'Salt', href: '/assets/salt' },
+      { name: 'Salt', href: '/assets/other-salt' },
+      { name: 'Cafe Ice Machine', href: '/assets/machine' },
+      { name: 'Ice', href: '/assets/ice' },
+    ])
+    expect(mentions.map((mention) => mention.name)).toEqual(['Cafe Ice Machine', 'Ice'])
+    expect(linkifyMentions('Cafe Ice Machine is low.', mentions).filter((span) => span.href)).toEqual([
+      { text: 'Cafe Ice Machine', href: '/assets/machine' },
+    ])
+  })
+
   it('drops an empty model title', () => {
     expect(parseDashboardRecommendation({ title: '  ', detail: 'Restock milk.' })).toBeNull()
+  })
+
+  it('keeps a full dashboard note and clips a longer one on a word', () => {
+    const full = 'We also have 5 request events in the last 24 hours.'
+    expect(parseDashboardRecommendation({ title: 'Update', detail: full })?.detail).toBe(full)
+
+    const long = `${full} `.repeat(30).trim()
+    const parsed = parseDashboardRecommendation({ title: 'Update', detail: long })
+    expect(parsed?.detail.length).toBeLessThanOrEqual(600)
+    expect(long.startsWith(parsed?.detail ?? '')).toBe(true)
+    expect(long[parsed?.detail.length ?? 0]).toBe(' ')
   })
 })
 

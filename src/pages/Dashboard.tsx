@@ -13,6 +13,8 @@ import { getSelectedVertical } from '@/lib/verticalStorage'
 import { getVerticalContent } from '@/lib/verticalContent'
 import { toUserMessage } from '@/lib/userFacingError'
 import { ActivityChangeLine } from '@/components/service-requests/ActivityChangeLine'
+import { SUMMARY_UNAVAILABLE } from '@/lib/aiCopy'
+import { LinkedMentionText } from '@/components/ai/LinkedMentionText'
 import { apiService, peekDashboardOverview, type DashboardOverview, type DashboardStat } from '@/services/api'
 import {
   AlertTriangle,
@@ -137,10 +139,20 @@ export function Dashboard() {
       const data = await apiService.getDashboardOverview(selectedVertical)
       setOverview(data)
       setError(null)
-      void apiService.getDashboardRecommendation().then((aiRecommendation) => {
+      void apiService.getDashboardRecommendation().then((result) => {
         if (recommendationSeq.current !== requestId) return
-        setOverview((current) => (current ? { ...current, aiRecommendation } : current))
-      }).catch(() => undefined)
+        setOverview((current) =>
+          current
+            ? { ...current, aiRecommendation: { ...result.aiRecommendation, mentions: result.mentions } }
+            : current
+        )
+      }).catch(() => {
+        if (recommendationSeq.current !== requestId) return
+        setOverview((current) => {
+          if (!current || current.aiRecommendation) return current
+          return { ...current, aiRecommendation: SUMMARY_UNAVAILABLE }
+        })
+      })
     } catch (err) {
       if (!cached) {
         setError(toUserMessage(err))
@@ -240,10 +252,16 @@ export function Dashboard() {
                   <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-foreground">
-                      {overview.aiRecommendation.title}
+                      <LinkedMentionText
+                        text={overview.aiRecommendation.title}
+                        mentions={overview.aiRecommendation.mentions}
+                      />
                     </p>
                     <p className="mt-1 text-sm text-slate-600 dark:text-muted-foreground">
-                      {overview.aiRecommendation.detail}
+                      <LinkedMentionText
+                        text={overview.aiRecommendation.detail}
+                        mentions={overview.aiRecommendation.mentions}
+                      />
                     </p>
                   </div>
                 </CardContent>
