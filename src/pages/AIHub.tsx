@@ -357,7 +357,7 @@ export function AIHub({ className = "" }: AIHubProps) {
                   ))}
                 </div>
 
- 0000               {/* Chat Input */}
+                {/* Chat Input */}
                 <div className="flex space-x-2">
                   <Input
                     type="text"
