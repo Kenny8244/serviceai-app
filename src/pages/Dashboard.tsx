@@ -343,7 +343,7 @@ export function Dashboard() {
           </>
         )}
 
-        <DataImport vertical={selectedVertical} />
+        {(overview ? overview.stats.find((s) => s.iconKey === 'package')?.value === '0' || !overview.stats.some((s) => s.iconKey === 'package') : !loading) && <DataImport vertical={selectedVertical} />}
     </PageShell>
   )
 }
