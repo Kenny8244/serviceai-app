@@ -9,7 +9,7 @@ const TIPS: { id: CsvTipId; label: string }[] = [
   },
   {
     id: 'optional',
-    label: 'Optional: sku, asset_id, category, quantity, price, supplier, location, description',
+    label: 'Optional: sku, asset_id, category, quantity, min_quantity, unit_cost, supplier, location, description',
   },
   { id: 'size', label: 'Maximum file size: 10MB' },
   { id: 'commas', label: 'Use commas as separators' },

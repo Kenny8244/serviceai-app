@@ -161,7 +161,7 @@ export function CSVUpload({ onAnalysisComplete, onSkip }: CSVUploadProps) {
             <h4 className="font-medium text-blue-900 mb-2">Expected CSV Format:</h4>
             <div className="text-sm text-blue-800 space-y-1">
               <div><strong>Required columns:</strong> name, category</div>
-              <div><strong>Optional columns:</strong> sku, quantity, price, supplier, location, description</div>
+              <div><strong>Optional columns:</strong> sku, quantity, min_quantity, unit_cost, supplier, location, description</div>
               <div><strong>Example:</strong> "iPhone 14","Electronics","IPH14-128",50,799,"Apple Store","Warehouse A","Latest smartphone"</div>
             </div>
           </div>
