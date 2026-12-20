@@ -26,6 +26,7 @@ import { CsvColumnSuggestionBanner } from './CsvColumnSuggestion'
 import { ImportDefaultsBanner } from './ImportDefaultsBanner'
 import { CsvFormatTips } from './CsvFormatTips'
 import { ManualDataEntry } from './ManualDataEntry'
+import { mapManualItemsToAssets } from '@/lib/manualEntry'
 
 interface DataImportProps {
   vertical: string
@@ -271,6 +272,14 @@ export function DataImport({ vertical }: DataImportProps) {
     }
   }
 
+  // Each method keeps its own working list, so leaving one clears its preview
+  // instead of leaving stale rows (or a stale error) behind under another tab.
+  const switchMethod = (method: 'csv' | 'sheets' | 'manual') => {
+    if (method === importMethod) return
+    clearData()
+    setImportMethod(method)
+  }
+
   const handleUploadClick = () => {
     fileInputRef.current?.click()
   }
@@ -299,7 +308,7 @@ export function DataImport({ vertical }: DataImportProps) {
         <div className="flex flex-col sm:flex-row space-y-1 sm:space-y-0 sm:space-x-1 bg-slate-100 dark:bg-muted p-1 rounded-lg">
           <button
             type="button"
-            onClick={() => setImportMethod('csv')}
+            onClick={() => switchMethod('csv')}
             className={`
               flex items-center justify-center space-x-2 px-4 py-2 rounded-md text-sm font-medium transition-all flex-1
               ${importMethod === 'csv'
@@ -313,7 +322,7 @@ export function DataImport({ vertical }: DataImportProps) {
           </button>
           <button
             type="button"
-            onClick={() => setImportMethod('sheets')}
+            onClick={() => switchMethod('sheets')}
             className={`
               flex items-center justify-center space-x-2 px-4 py-2 rounded-md text-sm font-medium transition-all flex-1
               ${importMethod === 'sheets'
@@ -327,7 +336,7 @@ export function DataImport({ vertical }: DataImportProps) {
           </button>
           <button
             type="button"
-            onClick={() => setImportMethod('manual')}
+            onClick={() => switchMethod('manual')}
             className={`
               flex items-center justify-center space-x-2 px-4 py-2 rounded-md text-sm font-medium transition-all flex-1
               ${importMethod === 'manual'
@@ -490,15 +499,12 @@ export function DataImport({ vertical }: DataImportProps) {
           <ManualDataEntry
             vertical={vertical}
             onItemsAdded={(items) => {
-              const headers = ['name', 'description', 'price', 'quantity', 'category']
-              const rows = items.map(item => [
-                item.name,
-                item.description || '',
-                item.price?.toString() || '',
-                item.quantity?.toString() || '',
-                item.category || ''
-              ])
-              applyTable(headers, rows)
+              const mapped = mapManualItemsToAssets(items)
+              setReady(mapped.ready)
+              setSkipped(mapped.skipped)
+              setIgnored([])
+              setImportDraft(null)
+              setError(null)
             }}
           />
         )}

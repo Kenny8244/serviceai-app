@@ -7,15 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { FormField } from '@/components/ui/form-field'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Plus, CheckCircle, X, Edit3 } from 'lucide-react'
-
-interface ManualItem {
-  id: string
-  name: string
-  description?: string
-  price?: number
-  quantity?: number
-  category?: string
-}
+import { formatPrice, type ManualItem } from '@/lib/manualEntry'
 
 interface ManualDataEntryProps {
   vertical: string
@@ -34,6 +26,13 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
     category: ''
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
+
+  // Every change to the list is reported to the parent with the new list,
+  // so the import preview and "Import" button always match what is shown.
+  const commitItems = (next: ManualItem[]) => {
+    setItems(next)
+    onItemsAdded?.(next)
+  }
 
   const resetForm = () => {
     setFormData({
@@ -83,18 +82,13 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
     }
 
     if (editingItem) {
-      // Update existing item
-      setItems(prev => prev.map(item => item.id === editingItem ? newItem : item))
+      commitItems(items.map(item => item.id === editingItem ? newItem : item))
     } else {
-      // Add new item
-      setItems(prev => [...prev, newItem])
+      commitItems([...items, newItem])
     }
 
     resetForm()
     setShowForm(false)
-
-    // Trigger callback with all items
-    onItemsAdded?.(items)
   }
 
   const handleEdit = (itemId: string) => {
@@ -113,7 +107,7 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
   }
 
   const handleDelete = (itemId: string) => {
-    setItems(prev => prev.filter(item => item.id !== itemId))
+    commitItems(items.filter(item => item.id !== itemId))
   }
 
   const getItemTypeLabel = () => {
@@ -286,7 +280,7 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
                           <div className="text-xs text-muted-foreground truncate max-w-xs">{item.description}</div>
                         ) : null}
                       </TableCell>
-                      <TableCell>{item.price != null ? `$${item.price}` : '—'}</TableCell>
+                      <TableCell>{item.price != null ? formatPrice(item.price) : '—'}</TableCell>
                       <TableCell>{item.quantity != null ? item.quantity : '—'}</TableCell>
                       <TableCell>{item.category || '—'}</TableCell>
                       <TableCell className="text-right">
@@ -310,7 +304,7 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
             <Alert className="bg-green-50 dark:bg-green-900/20 border-green-200">
               <CheckCircle className="h-4 w-4 text-green-600" />
               <AlertDescription className="text-green-800 dark:text-green-200">
-                {items.length} {getItemTypeLabel().toLowerCase()}(s) ready to import! You can add more items or edit existing ones.
+                {items.length} {getItemTypeLabel().toLowerCase()}{items.length === 1 ? '' : 's'} added. Review the list below, then click Import to save {items.length === 1 ? 'it' : 'them'} to your inventory.
               </AlertDescription>
             </Alert>
           </div>
@@ -328,19 +322,6 @@ export function ManualDataEntry({ vertical, onItemsAdded }: ManualDataEntryProps
             </p>
           </div>
         )}
-
-        {/* Tips */}
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4">
-          <h4 className="font-medium text-green-900 dark:text-green-100 mb-2">
-            Manual Entry Tips:
-          </h4>
-          <ul className="text-sm text-green-800 dark:text-green-200 space-y-1">
-            <li>• Add items one by one for precise control</li>
-            <li>• Click any item to edit its details</li>
-            <li>• Use categories to organize your items</li>
-            <li>• Price and quantity are optional fields</li>
-          </ul>
-        </div>
       </CardContent>
     </Card>
   )
