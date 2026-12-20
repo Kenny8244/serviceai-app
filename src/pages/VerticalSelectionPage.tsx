@@ -220,7 +220,7 @@ export function VerticalSelectionPage({ onBack, onVerticalSelect }: VerticalSele
           <p className="text-slate-600 dark:text-slate-400">
             Need a custom solution?{" "}
             <a href="#" className="text-blue-500 hover:underline font-medium">
-              Contact our enterprise team
+              Please contact our custom team
             </a>
           </p>
         </div>
