@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { PageShell } from '@/components/layout/PageShell'
 import { GradientIcon } from '@/components/layout/GradientIcon'
 import { DataImport } from '@/components/import/DataImport'
+import { GetStartedChecklist } from '@/components/dashboard/GetStartedChecklist'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { LoadingState, SkeletonBlock } from '@/components/ui/loading-state'
@@ -240,6 +241,12 @@ export function Dashboard() {
 
         {!loading && !error && overview && (
           <>
+            <GetStartedChecklist
+              stats={overview.stats}
+              addItemLabel={vertical.addAssetLabel}
+              serviceRequestLabel={vertical.serviceRequestLabel}
+            />
+
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-8">
               {overview.stats.map((stat) => (
                 <MetricCard key={stat.label} stat={stat} />
@@ -343,7 +350,9 @@ export function Dashboard() {
           </>
         )}
 
-        <DataImport vertical={selectedVertical} />
+        <div id="import-data">
+          <DataImport vertical={selectedVertical} />
+        </div>
     </PageShell>
   )
 }
