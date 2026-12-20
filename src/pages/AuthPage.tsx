@@ -506,14 +506,15 @@ export function AuthPage({ onAuthSuccess }: AuthPageProps) {
 
                 <div className="text-center pt-4">
                   <p className="text-xs text-muted-foreground">
-                    By continuing, you agree to our{" "}
+                    Please read our{" "}
                     <a href="#" className="text-blue-600 dark:text-blue-400 hover:underline font-medium">
                       Terms
                     </a>{" "}
                     and{" "}
                     <a href="#" className="text-blue-600 dark:text-blue-400 hover:underline font-medium">
                       Privacy Policy
-                    </a>
+                    </a>{" "}
+                    before continuing.
                   </p>
                 </div>
               </CardContent>

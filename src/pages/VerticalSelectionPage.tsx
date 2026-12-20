@@ -218,9 +218,9 @@ export function VerticalSelectionPage({ onBack, onVerticalSelect }: VerticalSele
         {/* Footer */}
         <div className="text-center mt-16">
           <p className="text-slate-600 dark:text-slate-400">
-            Need a custom solution?{" "}
+            Please read our{" "}
             <a href="#" className="text-blue-500 hover:underline font-medium">
-              Please contact our custom team
+              Terms
             </a>
           </p>
         </div>
