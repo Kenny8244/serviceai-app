@@ -40,7 +40,7 @@ export function OnboardingConfirmation({ onComplete }: OnboardingConfirmationPro
       features: ['Vendor Analytics', 'Price Optimization', 'Customer Segmentation']
     },
     business: {
-      name: 'Enterprise',
+      name: 'Custom Business',
       description: 'Custom solutions for unique business needs',
       icon: '🏢',
       features: ['Custom Workflows', 'Advanced Analytics', 'Enterprise Security']
@@ -109,7 +109,7 @@ export function OnboardingConfirmation({ onComplete }: OnboardingConfirmationPro
             Set up your workspace
           </h1>
           <p className="text-xl text-slate-600 dark:text-slate-400">
-            Name the workspace for your {vertical.name.toLowerCase()} business
+            Name the workspace for your {vertical.name.toLowerCase().replace(/ business$/, '')} business
           </p>
         </div>
 

@@ -279,13 +279,13 @@ export function Settings() {
 
           <div className="flex items-center justify-between p-4 border border-slate-200 dark:border-slate-700 rounded-lg">
             <div>
-              <h4 className="font-medium text-slate-900 dark:text-slate-100">Active vertical</h4>
+              <h4 className="font-medium text-slate-900 dark:text-slate-100">Active business selection</h4>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Current vertical: {getVerticalDisplayName(getSelectedVertical())}
+                Current business selection: {getVerticalDisplayName(getSelectedVertical())}
               </p>
             </div>
             <Button variant="outline" disabled title="Coming soon">
-              Change Vertical
+              Change Business Selection
             </Button>
           </div>
 

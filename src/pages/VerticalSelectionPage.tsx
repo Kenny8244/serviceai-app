@@ -39,7 +39,7 @@ const verticals: Vertical[] = [
   },
   {
     id: "business",
-    name: "Enterprise",
+    name: "Custom Business",
     icon: Building2,
     description: "Custom AI solutions tailored for your unique business needs and workflows.",
     features: ["Custom Workflows", "Advanced Analytics", "Enterprise Security"],
@@ -94,10 +94,8 @@ export function VerticalSelectionPage({ onBack, onVerticalSelect }: VerticalSele
 
           <div className="space-y-6">
             <h2 className="text-5xl lg:text-6xl font-bold text-slate-900 dark:text-slate-100 leading-tight">
-              Built for Your
-              <br />
               <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                Business Vertical
+                Business Selection
               </span>
             </h2>
             <p className="text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">

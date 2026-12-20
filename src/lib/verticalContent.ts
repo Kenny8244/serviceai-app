@@ -44,13 +44,13 @@ export const VERTICAL_CONTENT: Record<VerticalId, VerticalContent> = {
   },
   business: {
     id: 'business',
-    name: 'Enterprise',
+    name: 'Custom Business',
     icon: '🏢',
     description: 'Departments, assets, and organization operations',
-    addAssetLabel: 'Add Enterprise Asset',
+    addAssetLabel: 'Add Custom Business Asset',
     navAssetsLabel: 'Assets',
     navServiceRequestsLabel: 'Service Requests',
-    serviceRequestLabel: 'Create Enterprise Service Request',
+    serviceRequestLabel: 'Create Custom Business Service Request',
   },
 }
 
