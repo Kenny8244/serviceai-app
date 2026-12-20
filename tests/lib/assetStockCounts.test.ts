@@ -88,7 +88,7 @@ describe('applyLiveAssetStats', () => {
       value: '1',
       href: '/assets?status=LOW',
     })
-    expect(stats.find((stat) => stat.label === 'Inventory Value')).toMatchObject({ value: '$12,450' })
+    expect(stats.find((stat) => stat.label === 'Inventory Value')).toMatchObject({ value: '$0' })
     expect(stats.find((stat) => stat.label === 'Inventory Value')?.href).toBeUndefined()
   })
 
@@ -106,14 +106,14 @@ describe('applyLiveAssetStats', () => {
       inventoryValue: 99,
     })
     expect(restaurant.map((stat) => stat.label)).not.toContain('Inventory Value')
-    expect(restaurant.find((stat) => stat.label === 'Equipment Assets')?.value).toBe('24')
+    expect(restaurant.find((stat) => stat.label === 'Equipment Assets')?.value).toBe('0')
 
     const business = applyLiveAssetStats(getDashboardOverview('business').stats, {
       total: 4,
       lowStock: 1,
       inventoryValue: 99,
     })
-    expect(business.find((stat) => stat.label === 'Efficiency Score')?.value).toBe('94%')
+    expect(business.find((stat) => stat.label === 'Efficiency Score')?.value).toBe('0%')
     expect(formatInventoryValue(0)).toBe('$0')
   })
 

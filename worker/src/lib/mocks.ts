@@ -7,10 +7,10 @@ const DASHBOARD_MOCKS: Record<DashboardVerticalId, {
 }> = {
   retail: {
     stats: [
-      { label: 'Products / Assets', value: '247', iconKey: 'package' },
-      { label: 'Low Stock Items', value: '18', iconKey: 'alert-triangle' },
-      { label: 'Inventory Value', value: '$12,450', iconKey: 'trending-up' },
-      { label: 'Open Service Requests', value: '6', iconKey: 'users' },
+      { label: 'Products / Assets', value: '0', iconKey: 'package' },
+      { label: 'Low Stock Items', value: '0', iconKey: 'alert-triangle' },
+      { label: 'Inventory Value', value: '$0', iconKey: 'trending-up' },
+      { label: 'Open Service Requests', value: '0', iconKey: 'users' },
     ],
     activities: [],
     aiRecommendation: {
@@ -20,10 +20,10 @@ const DASHBOARD_MOCKS: Record<DashboardVerticalId, {
   },
   restaurant: {
     stats: [
-      { label: 'Ingredients / Inventory', value: '89', iconKey: 'package' },
-      { label: 'Equipment Assets', value: '24', iconKey: 'wrench' },
-      { label: 'Low Stock Ingredients', value: '11', iconKey: 'alert-triangle' },
-      { label: 'Open Service Requests', value: '4', iconKey: 'users' },
+      { label: 'Ingredients / Inventory', value: '0', iconKey: 'package' },
+      { label: 'Equipment Assets', value: '0', iconKey: 'wrench' },
+      { label: 'Low Stock Ingredients', value: '0', iconKey: 'alert-triangle' },
+      { label: 'Open Service Requests', value: '0', iconKey: 'users' },
     ],
     activities: [],
     aiRecommendation: {
@@ -33,10 +33,10 @@ const DASHBOARD_MOCKS: Record<DashboardVerticalId, {
   },
   'store-market': {
     stats: [
-      { label: 'Active Vendors', value: '34', iconKey: 'store' },
-      { label: 'Active Listings', value: '1,204', iconKey: 'package' },
-      { label: 'Low Stock Listings', value: '27', iconKey: 'alert-triangle' },
-      { label: 'Open Service Requests', value: '9', iconKey: 'users' },
+      { label: 'Active Vendors', value: '0', iconKey: 'store' },
+      { label: 'Active Listings', value: '0', iconKey: 'package' },
+      { label: 'Low Stock Listings', value: '0', iconKey: 'alert-triangle' },
+      { label: 'Open Service Requests', value: '0', iconKey: 'users' },
     ],
     activities: [],
     aiRecommendation: {
@@ -46,10 +46,10 @@ const DASHBOARD_MOCKS: Record<DashboardVerticalId, {
   },
   business: {
     stats: [
-      { label: 'Departments', value: '12', iconKey: 'building-2' },
-      { label: 'Managed Assets', value: '412', iconKey: 'package' },
-      { label: 'Open Service Requests', value: '21', iconKey: 'users' },
-      { label: 'Efficiency Score', value: '94%', iconKey: 'trending-up' },
+      { label: 'Departments', value: '0', iconKey: 'building-2' },
+      { label: 'Managed Assets', value: '0', iconKey: 'package' },
+      { label: 'Open Service Requests', value: '0', iconKey: 'users' },
+      { label: 'Efficiency Score', value: '0%', iconKey: 'trending-up' },
     ],
     activities: [],
     aiRecommendation: {
