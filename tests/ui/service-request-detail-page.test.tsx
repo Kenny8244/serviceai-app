@@ -60,6 +60,22 @@ describe('ServiceRequestDetailPage', () => {
     expect(assetLink).toHaveAttribute('href', '/assets/obj-1')
   })
 
+  it('lists in-progress requests in the Open requests rail', async () => {
+    vi.spyOn(apiService, 'getServiceRequest').mockResolvedValue({ serviceRequest: sample })
+    vi.spyOn(apiService, 'getServiceRequests').mockResolvedValue({
+      serviceRequests: [
+        sample,
+        { ...sample, id: 'sr-2', title: 'Fryer not heating', status: 'open' },
+        { ...sample, id: 'sr-3', title: 'Old leak', status: 'resolved' },
+      ],
+    } as Awaited<ReturnType<typeof apiService.getServiceRequests>>)
+    renderDetail('/service-requests/sr-1')
+
+    expect(await screen.findByRole('link', { name: /Fryer not heating/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Cooler alarm/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Open requests' }).parentElement).toHaveTextContent('2')
+  })
+
   it('keeps the related asset clickable when the name is missing', async () => {
     vi.spyOn(apiService, 'getServiceRequest').mockResolvedValue({
       serviceRequest: { ...sample, relatedAssetName: null },

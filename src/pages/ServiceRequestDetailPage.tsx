@@ -111,7 +111,10 @@ function ServiceRequestListRail({
 }) {
   const byUpdated = (left: ServiceRequest, right: ServiceRequest) =>
     new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
-  const open = requests.filter((item) => item.status === 'open').sort(byUpdated)
+  // "Open" here means still being worked on, so in-progress requests stay in the list.
+  const open = requests
+    .filter((item) => item.status === 'open' || item.status === 'in_progress')
+    .sort(byUpdated)
   const resolved = requests
     .filter((item) => item.status === 'resolved')
     .sort((left, right) => left.title.localeCompare(right.title, undefined, { sensitivity: 'base' }))
