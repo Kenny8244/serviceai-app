@@ -174,6 +174,8 @@ describe('ServiceRequestDetailPage', () => {
     expect(prioritySelect).toHaveValue('high')
 
     fireEvent.change(statusSelect, { target: { value: 'resolved' } })
+    expect(updateServiceRequest).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => {
       expect(updateServiceRequest).toHaveBeenCalledWith('sr-1', { status: 'resolved' })
     })
@@ -181,11 +183,30 @@ describe('ServiceRequestDetailPage', () => {
     expect(screen.getByText(afterStatus.updatedAt.toLocaleString())).toBeInTheDocument()
 
     fireEvent.change(prioritySelect, { target: { value: 'urgent' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => {
       expect(updateServiceRequest).toHaveBeenCalledWith('sr-1', { priority: 'urgent' })
     })
     expect(prioritySelect).toHaveValue('urgent')
     expect(screen.getByText(afterPriority.updatedAt.toLocaleString())).toBeInTheDocument()
+  })
+
+  it('does not save a priority change until Save changes is clicked, and Cancel discards it', async () => {
+    vi.spyOn(apiService, 'getServiceRequest').mockResolvedValue({ serviceRequest: sample })
+    const updateServiceRequest = vi.spyOn(apiService, 'updateServiceRequest')
+    renderDetail('/service-requests/sr-1')
+
+    const prioritySelect = await screen.findByLabelText('Priority')
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+
+    fireEvent.change(prioritySelect, { target: { value: 'low' } })
+    expect(updateServiceRequest).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(updateServiceRequest).not.toHaveBeenCalled()
+    expect(prioritySelect).toHaveValue('high')
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   })
 
   it('reverts status and priority when the update fails', async () => {
@@ -197,6 +218,7 @@ describe('ServiceRequestDetailPage', () => {
 
     const statusSelect = await screen.findByLabelText('Status')
     fireEvent.change(statusSelect, { target: { value: 'closed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
       expect(updateServiceRequest).toHaveBeenCalledWith('sr-1', { status: 'closed' })

@@ -327,6 +327,35 @@ function ServiceRequestDetailPage() {
     })
   }, [request])
 
+  // Priority and status changes are staged first and only saved when the user
+  // clicks "Save changes", so a stray click or mouse-wheel scroll over a
+  // dropdown can't silently rewrite a request.
+  const [draftPriority, setDraftPriority] = useState<ServiceRequest['priority'] | null>(null)
+  const [draftStatus, setDraftStatus] = useState<ServiceRequest['status'] | null>(null)
+
+  useEffect(() => {
+    setDraftPriority(null)
+    setDraftStatus(null)
+  }, [request?.id])
+
+  const pendingPriority = draftPriority && request && draftPriority !== request.priority ? draftPriority : null
+  const pendingStatus = draftStatus && request && draftStatus !== request.status ? draftStatus : null
+  const hasPendingChanges = pendingPriority !== null || pendingStatus !== null
+
+  const saveLifecycleChanges = () => {
+    const priority = pendingPriority
+    const status = pendingStatus
+    setDraftPriority(null)
+    setDraftStatus(null)
+    if (status) void updateLifecycle('status', status)
+    if (priority) void updateLifecycle('priority', priority)
+  }
+
+  const discardLifecycleChanges = () => {
+    setDraftPriority(null)
+    setDraftStatus(null)
+  }
+
   const updateLifecycle = async (
     field: 'priority' | 'status',
     value: ServiceRequest['priority'] | ServiceRequest['status']
@@ -403,11 +432,9 @@ function ServiceRequestDetailPage() {
                   <select
                     id="sr-detail-priority"
                     className={nativeSelectClassName}
-                    value={request.priority}
+                    value={draftPriority ?? request.priority}
                     aria-label="Priority"
-                    onChange={(event) =>
-                      void updateLifecycle('priority', event.target.value as ServiceRequest['priority'])
-                    }
+                    onChange={(event) => setDraftPriority(event.target.value as ServiceRequest['priority'])}
                   >
                     {PRIORITIES.map((item) => (
                       <option key={item} value={item}>
@@ -420,11 +447,9 @@ function ServiceRequestDetailPage() {
                   <select
                     id="sr-detail-status"
                     className={nativeSelectClassName}
-                    value={request.status}
+                    value={draftStatus ?? request.status}
                     aria-label="Status"
-                    onChange={(event) =>
-                      void updateLifecycle('status', event.target.value as ServiceRequest['status'])
-                    }
+                    onChange={(event) => setDraftStatus(event.target.value as ServiceRequest['status'])}
                   >
                     {STATUSES.map((item) => (
                       <option key={item} value={item}>
@@ -434,6 +459,16 @@ function ServiceRequestDetailPage() {
                   </select>
                 </FormField>
               </fieldset>
+              {hasPendingChanges ? (
+                <div className="mt-3 flex items-center gap-2">
+                  <Button type="button" size="sm" onClick={saveLifecycleChanges}>
+                    Save changes
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={discardLifecycleChanges}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
               {lifecycleError ? (
                 <Alert variant="destructive" className="mt-3 max-w-xl">
                   <AlertDescription>{lifecycleError}</AlertDescription>
