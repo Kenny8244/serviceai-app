@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Loader2, Send, Sparkles, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { AiMention } from '@/lib/aiCopy'
+import type { AiMention, AssistantRequestProposal } from '@/lib/aiCopy'
 import { LinkedMentionText } from '@/components/ai/LinkedMentionText'
 import { toUserMessage } from '@/lib/userFacingError'
 import { apiService } from '@/services/api'
+
+type ProposalState =
+  | { status: 'pending' }
+  | { status: 'creating' }
+  | { status: 'created'; requestId: string }
+  | { status: 'dismissed' }
+  | { status: 'failed'; message: string }
 
 type ChatMessage = {
   role: 'user' | 'assistant'
   content: string
   mentions?: AiMention[]
+  /** Shown when the AI was down and the reply is only a basic summary. */
+  notice?: string
+  proposal?: AssistantRequestProposal
+  proposalState?: ProposalState
 }
+
+const UNAVAILABLE_NOTICE =
+  'The AI assistant is unavailable right now, so this is only a basic summary and did not use your question.'
 
 const SUGGESTIONS = ['What are we missing?', 'Which requests are in progress?']
 
@@ -54,11 +69,42 @@ export function WorkspaceAssistant() {
     setSending(true)
     try {
       const result = await apiService.queryAIAssistant(next)
-      setMessages((current) => [...current, { role: 'assistant', content: result.answer, mentions: result.mentions }])
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'assistant',
+          content: result.answer,
+          mentions: result.mentions,
+          ...(result.available ? {} : { notice: UNAVAILABLE_NOTICE }),
+          ...(result.proposal ? { proposal: result.proposal, proposalState: { status: 'pending' as const } } : {}),
+        },
+      ])
     } catch (err) {
       setError(toUserMessage(err))
     } finally {
       setSending(false)
+    }
+  }
+
+  const setProposalState = (index: number, proposalState: ProposalState) =>
+    setMessages((current) => current.map((message, i) => (i === index ? { ...message, proposalState } : message)))
+
+  // The assistant only drafts. The request is created here, after the person clicks Create.
+  const createProposed = async (index: number) => {
+    const proposal = messages[index]?.proposal
+    if (!proposal) return
+    setProposalState(index, { status: 'creating' })
+    try {
+      const { serviceRequest } = await apiService.createServiceRequest({
+        title: proposal.title,
+        description: proposal.description,
+        category: proposal.category,
+        priority: proposal.priority,
+        relatedAssetId: proposal.relatedAssetId,
+      })
+      setProposalState(index, { status: 'created', requestId: serviceRequest.id })
+    } catch (err) {
+      setProposalState(index, { status: 'failed', message: toUserMessage(err) })
     }
   }
 
@@ -112,7 +158,14 @@ export function WorkspaceAssistant() {
               </div>
             </div>
           ) : (
-            messages.map((message, index) => <Bubble key={`${message.role}-${index}`} message={message} />)
+            messages.map((message, index) => (
+              <Bubble
+                key={`${message.role}-${index}`}
+                message={message}
+                onCreate={() => void createProposed(index)}
+                onDismiss={() => setProposalState(index, { status: 'dismissed' })}
+              />
+            ))
           )}
           {sending ? <TypingBubble /> : null}
           {error ? (
@@ -144,19 +197,84 @@ export function WorkspaceAssistant() {
   )
 }
 
-function Bubble({ message }: { message: ChatMessage }) {
+function Bubble({
+  message,
+  onCreate,
+  onDismiss,
+}: {
+  message: ChatMessage
+  onCreate: () => void
+  onDismiss: () => void
+}) {
   const mine = message.role === 'user'
   return (
     <div className={`flex animate-in duration-300 fade-in slide-in-from-bottom-2 ${mine ? 'justify-end' : 'justify-start'}`}>
-      <p
-        className={
-          mine
-            ? 'max-w-[85%] rounded-2xl rounded-br-md bg-blue-600 px-3 py-2 text-sm leading-relaxed text-white'
-            : 'max-w-[85%] rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-sm leading-relaxed text-slate-800 dark:bg-muted dark:text-foreground'
-        }
-      >
-        {mine ? message.content : <LinkedMentionText text={message.content} mentions={message.mentions} />}
+      <div className="flex max-w-[85%] flex-col gap-2">
+        <p
+          className={
+            mine
+              ? 'rounded-2xl rounded-br-md bg-blue-600 px-3 py-2 text-sm leading-relaxed text-white'
+              : 'rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-sm leading-relaxed text-slate-800 dark:bg-muted dark:text-foreground'
+          }
+        >
+          {mine ? message.content : <LinkedMentionText text={message.content} mentions={message.mentions} />}
+        </p>
+        {message.notice ? (
+          <p className="px-1 text-xs text-amber-700 dark:text-amber-400">{message.notice}</p>
+        ) : null}
+        {message.proposal && message.proposalState ? (
+          <ProposalCard proposal={message.proposal} state={message.proposalState} onCreate={onCreate} onDismiss={onDismiss} />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function ProposalCard({
+  proposal,
+  state,
+  onCreate,
+  onDismiss,
+}: {
+  proposal: AssistantRequestProposal
+  state: ProposalState
+  onCreate: () => void
+  onDismiss: () => void
+}) {
+  if (state.status === 'dismissed') {
+    return <p className="px-1 text-xs text-slate-500 dark:text-muted-foreground">Draft dismissed. Nothing was created.</p>
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-sm dark:border-border dark:bg-card">
+      <p className="font-medium text-slate-900 dark:text-foreground">{proposal.title}</p>
+      <p className="text-xs text-slate-500 dark:text-muted-foreground">
+        {proposal.category} · {proposal.priority} priority
+        {proposal.relatedAssetName ? ` · ${proposal.relatedAssetName}` : ''}
       </p>
+      {proposal.description ? (
+        <p className="text-xs text-slate-700 dark:text-foreground">{proposal.description}</p>
+      ) : null}
+      {state.status === 'created' ? (
+        <p className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+          Request created.{' '}
+          <Link to={`/service-requests/${state.requestId}`} className="underline">
+            Open it
+          </Link>
+        </p>
+      ) : (
+        <>
+          {state.status === 'failed' ? <p className="text-xs text-destructive">{state.message}</p> : null}
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" onClick={onCreate} disabled={state.status === 'creating'}>
+              {state.status === 'creating' ? 'Creating…' : 'Create request'}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={onDismiss} disabled={state.status === 'creating'}>
+              Dismiss
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

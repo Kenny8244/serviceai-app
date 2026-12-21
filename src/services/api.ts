@@ -1,4 +1,4 @@
-import type { AiMention, ServiceRequestSuggestion } from '@/lib/aiCopy';
+import type { AiMention, AssistantRequestProposal, ServiceRequestSuggestion } from '@/lib/aiCopy';
 import type { ImportDefaultRow, ImportDefaultsDraft } from '@/lib/importDefaults';
 import type { CsvColumnSuggestion } from '@/lib/parseCsv';
 import { isPublicAuthUrl, notifyAuthSessionChanged } from '@/lib/authSession';
@@ -157,6 +157,16 @@ export interface ServiceTicket {
   updatedAt: Date
   messages: number
   lastMessage: string
+}
+
+export interface AssistantQueryResult {
+  available: boolean;
+  /** Why the AI could not answer. Only present when available is false. */
+  reason?: 'not_configured' | 'model_error';
+  answer: string;
+  mentions: AiMention[];
+  /** A request the assistant drafted. It is only created after the person confirms it. */
+  proposal?: AssistantRequestProposal;
 }
 
 export interface CreateServiceRequest {
@@ -905,13 +915,13 @@ class ApiService {
 
   async queryAIAssistant(
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
-  ): Promise<{ available: boolean; answer: string; mentions: AiMention[] }> {
+  ): Promise<AssistantQueryResult> {
     const response = await fetch(`${API_BASE_URL}/assistant/query`, {
       method: 'POST',
       headers: this.getAuthHeaders(true),
       body: JSON.stringify({ messages }),
     });
-    return this.handleResponse<{ available: boolean; answer: string; mentions: AiMention[] }>(response);
+    return this.handleResponse<AssistantQueryResult>(response);
   }
 
   async markAlertAsRead(alertId: string) {

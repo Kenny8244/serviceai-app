@@ -216,6 +216,48 @@ export function trimAssistantMessages(raw: unknown): AssistantMessage[] {
   return messages.slice(-ASSISTANT_HISTORY_LIMIT)
 }
 
+/**
+ * A service request the assistant has drafted but NOT created. The person must
+ * confirm it in the chat before anything is saved.
+ */
+export type AssistantRequestProposal = {
+  kind: 'create_service_request'
+  title: string
+  description: string
+  category: ServiceRequestCategory
+  priority: ServiceRequestPriority
+  relatedAssetId: string | null
+  relatedAssetName: string | null
+}
+
+const PROPOSAL_TITLE_LIMIT = 120
+const PROPOSAL_DESCRIPTION_LIMIT = 1000
+
+/** Reads the optional `createRequest` draft from the model's JSON. Returns null when there is no usable draft. */
+export function parseAssistantProposal(
+  raw: unknown,
+  candidates: ReadonlyArray<SuggestAssetCandidate> = []
+): AssistantRequestProposal | null {
+  const record = asRecord(raw)
+  const draft = record ? asRecord(record.createRequest) : null
+  if (!draft || typeof draft.title !== 'string') return null
+  const title = draft.title.trim().slice(0, PROPOSAL_TITLE_LIMIT)
+  if (!title) return null
+  const description =
+    typeof draft.description === 'string' ? draft.description.trim().slice(0, PROPOSAL_DESCRIPTION_LIMIT) : ''
+  const relatedAssetId = resolveSuggestedAsset(draft.assetId, candidates)
+  const related = candidates.find((candidate) => candidate.id === relatedAssetId)
+  return {
+    kind: 'create_service_request',
+    title,
+    description,
+    category: isCategory(draft.category) ? draft.category : 'General',
+    priority: isPriority(draft.priority) ? draft.priority : 'medium',
+    relatedAssetId,
+    relatedAssetName: related?.name ?? null,
+  }
+}
+
 export function parseAssistantAnswer(raw: unknown): string | null {
   const record = asRecord(raw)
   if (!record || typeof record.answer !== 'string') return null

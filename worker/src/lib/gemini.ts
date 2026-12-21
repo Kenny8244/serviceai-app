@@ -66,7 +66,6 @@ export async function generateJson(
         systemInstruction: { parts: [{ text: input.system }] },
         contents: [{ role: 'user', parts: [{ text: input.user }] }],
         generationConfig: {
-          temperature: 0.2,
           maxOutputTokens: 1024,
           responseMimeType: 'application/json',
           responseSchema: input.schema,

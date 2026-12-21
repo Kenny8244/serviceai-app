@@ -6,6 +6,7 @@ import {
   linkifyMentions,
   mentionsForText,
   parseAssistantAnswer,
+  parseAssistantProposal,
   parseDashboardRecommendation,
   parseServiceRequestSuggestion,
   matchMentionedAssets,
@@ -254,5 +255,49 @@ describe('gemini client helpers', () => {
       title: 'Check',
       detail: 'Milk is low.',
     })
+  })
+})
+
+describe('parseAssistantProposal', () => {
+  const candidates = [{ id: 'a-1', name: 'QA Walk-in Freezer A', sku: null }]
+
+  it('reads a draft and links an asset the model was shown', () => {
+    expect(
+      parseAssistantProposal(
+        {
+          answer: 'Draft ready.',
+          createRequest: {
+            title: ' Freezer display flashing ',
+            description: 'Feels warmer than normal.',
+            category: 'Equipment',
+            priority: 'high',
+            assetId: 'a-1',
+          },
+        },
+        candidates
+      )
+    ).toEqual({
+      kind: 'create_service_request',
+      title: 'Freezer display flashing',
+      description: 'Feels warmer than normal.',
+      category: 'Equipment',
+      priority: 'high',
+      relatedAssetId: 'a-1',
+      relatedAssetName: 'QA Walk-in Freezer A',
+    })
+  })
+
+  it('ignores an asset id the model made up and falls back to safe defaults', () => {
+    const proposal = parseAssistantProposal(
+      { createRequest: { title: 'Leak', description: '', category: 'Plumbing', priority: 'asap', assetId: 'zzz' } },
+      candidates
+    )
+    expect(proposal).toMatchObject({ category: 'General', priority: 'medium', relatedAssetId: null, relatedAssetName: null })
+  })
+
+  it('returns null when there is no draft or no title', () => {
+    expect(parseAssistantProposal({ answer: 'Hi', createRequest: null })).toBeNull()
+    expect(parseAssistantProposal({ createRequest: { title: '  ' } })).toBeNull()
+    expect(parseAssistantProposal('nope')).toBeNull()
   })
 })
